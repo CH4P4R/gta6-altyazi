@@ -559,6 +559,14 @@ class SceneWatcher:
             items.append(map_cover(telefon.Message(" ".join(card.sentences), card.body_box, card.line_height),
                                    map_terms(body_tr), color))
             items = [it for it in items if it is not None]
+            try:
+                fr = harita.frame(card.box, frame)            # Türkçe kartın dışına taşmasın
+            except Exception:  # noqa: BLE001
+                fr = None
+            if fr is not None:
+                for it in items[-2:]:
+                    if it.box.left >= fr.left - 0.01 and it.box.right > fr.right - 0.003:
+                        it.box = TextBox(it.box.left, it.box.top, max(it.box.left + 0.05, fr.right - 0.003), it.box.bottom)
         self.map_key = key
         self.map_items = items
         if items:

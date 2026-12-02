@@ -98,12 +98,31 @@ function item(it,W,H){const [x0,y0,x1,y1]=it.rect,z=it.zone_rect||it.rect;
  const cl=Math.min(bx,R.l-pad),ct=Math.min(by,R.t-pad),cr=Math.max(bx+tw,R.r+pad),cb=Math.max(by+th,R.b+pad);
  ctx.fillStyle='rgba(0,0,0,'+boxAlpha(it)+')';rrect(cl,ct,cr-cl,cb-ct,pad*0.8);
  ctx.lineWidth=Math.max(2,line*0.10);ctx.strokeStyle='#000';paintText(lines,bx,by,tw,sp,asc,pad,it.align)}
+// Ekran yazıları (telefon paneli, harita, mesaj kartı): TV'deki gibi kendi kutusunda, verilen renklerle.
+let ovs=[];
+function hexa(h,a){const n=parseInt(h.slice(1),16);return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'}
+function overlay(ov,W,H){const b=ov.box||{},x=(b.left||0)*W,y=(b.top||0)*H,w=((b.right||0)-(b.left||0))*W,
+ h=((b.bottom||0)-(b.top||0))*H;if(w<4||h<4)return;ctx.save();
+ if(ov.angle){ctx.translate(x+w/2,y+h/2);ctx.rotate(ov.angle*Math.PI/180);ctx.translate(-(x+w/2),-(y+h/2))}
+ const fill=/^#[0-9a-f]{6}$/i.test(ov.fill||'')?ov.fill:null;
+ if(fill){ctx.fillStyle=hexa(fill,ov.alpha==null?1:ov.alpha);rrect(x,y,w,h,Math.min(14,h*0.3))}
+ if(ov.text&&!ov.backdrop){let px=Math.max(10,Math.round((ov.line||0.025)*H*0.95)),lines;
+  for(;;){ctx.font=fontPx(px);lines=wrap(ov.text,w-8);if(px<=10||(lines.length*px*1.18<=h+px*0.3&&
+   Math.max(...lines.map(s=>ctx.measureText(s).width))<=w-6))break;px-=1}
+  ctx.fillStyle=fill?(ov.ink||'#1c1c1e'):'#fff';ctx.textBaseline='top';let ty=y+Math.max(2,(h-lines.length*px*1.18)/2);
+  if(!fill){ctx.lineJoin='round';ctx.lineWidth=Math.max(2,px*0.12);ctx.strokeStyle='rgba(0,0,0,.85)'}
+  for(const s of lines){if(!fill)ctx.strokeText(s,x+4,ty);ctx.fillText(s,x+4,ty);ty+=px*1.18}ctx.textBaseline='alphabetic'}
+ if(ov.backdrop&&ov.text){ctx.font=fontPx(Math.round((ov.line||0.025)*H));ctx.fillStyle='#1c1c1e';ctx.textAlign='center';
+  ctx.fillText(ov.text,x+w/2,y+(ov.line||0.025)*H*1.6);ctx.textAlign='start'}
+ ctx.restore()}
 function draw(){ctx.clearRect(0,0,innerWidth,innerHeight);const W=innerWidth,H=innerHeight,main=[];
+ for(const ov of ovs)overlay(ov,W,H);
  for(const k in items){if(OBS&&ST.gorunum==='serit'&&k==='altyazi')main.push(items[k]);else item(items[k],W,H)}
  if(main.length)strip(main,W,H)}
 function go(){const es=new EventSource('/olaylar');
- es.onmessage=e=>{const d=JSON.parse(e.data);if(d.type==='show')items[d.zone]=d;else delete items[d.zone];draw()};
- es.onerror=()=>{es.close();for(const k in items)delete items[k];draw();setTimeout(go,1000)}}
+ es.onmessage=e=>{const d=JSON.parse(e.data);if(d.type==='show')items[d.zone]=d;
+ else if(d.type==='overlay')ovs=Array.isArray(d.items)?d.items:[];else if(d.type==='clear')delete items[d.zone];else return;draw()};
+ es.onerror=()=>{es.close();for(const k in items)delete items[k];ovs=[];draw();setTimeout(go,1000)}}
 addEventListener('resize',size);size();go();if(OBS){loadFonts();style();setInterval(style,2000)}
 </script></body></html>"""
 

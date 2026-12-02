@@ -61,3 +61,9 @@ def test_strip_mode_draws_at_the_bottom_in_chosen_color():
         assert got[1] > 200 and got[0] == 0, got
     finally:
         srv.stop() if hasattr(srv, "stop") else None
+
+
+def test_obs_page_draws_screen_items():
+    """OBS sayfası telefon/harita Türkçelerini ('overlay' olayı) de çizer."""
+    from altyazi.server import PAGE
+    assert "d.type==='overlay'" in PAGE and "function overlay(" in PAGE

@@ -3,7 +3,7 @@
 Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyazi/releases) sayfasındadır. Eski bir
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
-## 0.9.9 · Harita ekranı yerinde Türkçe, telefon ve altyazı düzeltmeleri
+## 0.9.10 · Harita ekranı yerinde Türkçe, telefon ve altyazı düzeltmeleri, OBS'te ekran yazıları
 - **Harita ekranı oyunun Türkçe sürümü gibi:** sol taraftaki görev listesi ("Hikâye", "İsteğe bağlı", görev adları),
   seçili görevin kartı (başlık ve açıklama) ve sağ alttaki tuşlar (Ortala, İşaret ekle, Hedef belirle, Menüyü kapat)
   artık yerinde, kendi zeminlerinin renginde Türkçe. Eski hâli (kartın Türkçesi kartın altında) ayarda duruyor.
@@ -18,6 +18,8 @@ sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
   de artık çevriliyor.
 - **Oyun metni kendiliğinden iniyor:** okuma düzeltmeleri için gereken oyun metni ilk açılışta bir kez arka planda
   doğrudan kaynağından iniyor (önceden İndir'e basmak gerekiyordu).
+- **OBS yayınında ekran yazıları da görünüyor:** telefon paneli, harita ve mesaj kartlarının Türkçesi artık OBS
+  tarayıcı kaynağında da çiziliyor (önceden yalnız altyazı görünüyordu).
 - **Hazır paketlerde temizlik:** iki kez okunmuş ("Hazır mısın? Hazır mısın?") ya da İngilizce kalmış Türkçe satırlar
   atılıyor (GTA 6 paketinde ~1.100 satır).
 
