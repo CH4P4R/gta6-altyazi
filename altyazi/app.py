@@ -228,6 +228,7 @@ class AppController(QObject):
                 self.rec.warmup()
             self.engine = TranslationEngine(c.ceviri)
             self._start_pool()
+            self._fetch_script_once()
             info["ocr"] = self.rec.device
             f = self.engine.fast
             info["hizli"] = (f"{f.name} ({'GPU' if getattr(f, 'device', '') == 'cuda' else 'CPU'})"
@@ -1135,6 +1136,31 @@ class AppController(QObject):
 
         win.start_edit(RegionEdit.from_config(self.cfg.bolgeler), done)
         return True
+
+    def _fetch_script_once(self) -> None:
+        """Oyun metni (okuma hatası ve boşluğu kaybolmuş sözcük düzeltmesi) açık ama indirilmemişse arka planda bir kez
+        doğrudan kaynağından iner (~40 MB); başarısızsa bir sonraki açılışta yeniden denenir. Ayardan kapatılabilir."""
+        if getattr(self, "_script_fetching", False) or os.environ.get("ALTYAZI_HAVUZ_KAPALI"):
+            return
+        if not getattr(self.cfg.ceviri, "oyun_metni", True):
+            return
+        from .oyun_metni import build, default_path
+        if default_path().exists():
+            return
+        self._script_fetching = True
+
+        def work() -> None:
+            try:
+                n = build(default_path())
+                if self.engine is not None:
+                    self.engine.load_script()
+                self._notice(f"Oyun metni hazır ({n:,} satır): okuma hataları artık düzeliyor".replace(",", "."))
+            except Exception as e:  # noqa: BLE001
+                log.info("Oyun metni indirilemedi (sonra yeniden denenecek): %s", e)
+            finally:
+                self._script_fetching = False
+
+        threading.Thread(target=work, daemon=True, name="oyun-metni").start()
 
     def _start_pool(self) -> None:
         """Ortak çeviri havuzu: açıksa yapay zekâ çevirileri gönderilir, havuz paketi saatte bir iner."""

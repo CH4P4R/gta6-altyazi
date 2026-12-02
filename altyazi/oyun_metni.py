@@ -114,6 +114,7 @@ class ScriptIndex:
         self._local = threading.local()
         self._cache: OrderedDict[str, str | None] = OrderedDict()
         self._lock = threading.Lock()
+        self._vocab: dict[str, float] | None = None
         db = self._db()
         self.count = db.execute("SELECT COUNT(*) FROM satir").fetchone()[0]
 
@@ -128,6 +129,63 @@ class ScriptIndex:
                 pass
             self._local.db = db
         return db
+
+    # ------------------------------------------------------------------ boşluğu kaybolmuş sözcükler
+    def _words(self) -> dict[str, float]:
+        """Oyun metnindeki sözcükler ve bölmedeki maliyetleri (seyrek sözcük pahalı)."""
+        with self._lock:
+            if self._vocab is None:
+                import math
+                rows = self._db().execute("SELECT term, doc FROM sozcuk WHERE doc >= 2").fetchall()
+                total = float(sum(d for _, d in rows) or 1)
+                self._vocab = {t: math.log(total / d) for t, d in rows if t.isalpha()}
+                for w in ("a", "i"):
+                    self._vocab.setdefault(w, 3.0)
+            return self._vocab
+
+    def segment(self, text: str) -> str:
+        """Yazı tanıma bazen küçük yazılardaki boşlukları kaçırıyor ("SavefortheFuture", "GatherChemicalsforKyle"):
+        oyun metninde olmayan uzun sözcük, metindeki sözcüklere en ucuz biçimde bölünür ("Save for the Future").
+        Bölünemeyen sözcük olduğu gibi kalır."""
+        if not any(len(t) >= 9 for t in text.split()):
+            return text
+        vocab = self._words()
+        out = []
+        for tok in text.split(" "):
+            core = tok.strip(".,!?;:\"'()")
+            if len(core) >= 9 and core.isalpha() and core.lower() not in vocab:
+                parts = self._split(core, vocab)
+                if parts:
+                    tok = tok.replace(core, " ".join(parts), 1)
+            out.append(tok)
+        return " ".join(out)
+
+    @staticmethod
+    def _split(word: str, vocab: dict[str, float]) -> list[str] | None:
+        low = word.lower()
+        n = len(low)
+        best: list[tuple[float, int]] = [(0.0, 0)] + [(float("inf"), 0)] * n
+        for end in range(1, n + 1):
+            for start in range(max(0, end - 20), end):
+                cost = vocab.get(low[start:end])
+                if cost is None or best[start][0] == float("inf"):
+                    continue
+                total = best[start][0] + cost + 2.0          # her parça biraz pahalı: gereksiz bölme olmasın
+                if start > 0 and word[start].isupper():
+                    total -= 1.5                             # büyük harften bölmek doğaldır ("Mud|Club")
+                if any(c.isupper() for c in word[start + 1:end]):
+                    total += 3.0                             # içinde büyük harf olan parça şüpheli ("MudClub")
+                if total < best[end][0]:
+                    best[end] = (total, start)
+        if best[n][0] == float("inf"):
+            return None
+        parts, end = [], n
+        while end > 0:
+            start = best[end][1]
+            parts.append(word[start:end])
+            end = start
+        parts.reverse()
+        return parts if len(parts) > 1 else None
 
     def exact(self, text: str) -> bool:
         return self._db().execute("SELECT 1 FROM satir WHERE canon = ?", (_canon(text),)).fetchone() is not None

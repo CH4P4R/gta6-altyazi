@@ -497,7 +497,8 @@ class SceneWatcher:
             b = ln.box
             if b is None:
                 continue
-            text = menu.clean(ln.text)
+            # "2D VIEW": menü temizliği baştaki "2D"yi simge sanıp atıyordu; sabit etiket önce ham yazıyla aranır
+            text = ln.text.strip() if map_label(ln.text) else menu.clean(ln.text)
             k = normalize(text)
             if not k or (card is not None and b.top >= card.box.top - 0.01 and b.bottom <= card.box.bottom + 0.01
                          and b.left >= card.box.left - 0.01):

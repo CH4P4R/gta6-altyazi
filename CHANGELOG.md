@@ -13,6 +13,11 @@ sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 - **Altyazı başındaki konuşma işareti** ("II", ";I..") yazı sanılmıyor.
 - **İkinci konuşanın cevabı** (tireyle başlayan satır) ilk konuşanın satırına yapışmıyor, ayrı çevriliyor.
 - **Windows'ta chiaki-ng tam ekrandayken** bilgisayardaki altyazı da görünüyor (ekranın kenarında çizgi çıkmadan).
+- **Boşluğu kaybolmuş okumalar düzeliyor:** yazı tanıma küçük yazılarda boşlukları kaçırınca ("SavefortheFuture",
+  "ADDMARKER") oyun metnindeki sözcüklerle doğru bölünüyor ("Save for the Future"); harita tuşlarındaki "2D VIEW"
+  de artık çevriliyor.
+- **Oyun metni kendiliğinden iniyor:** okuma düzeltmeleri için gereken oyun metni ilk açılışta bir kez arka planda
+  doğrudan kaynağından iniyor (önceden İndir'e basmak gerekiyordu).
 - **Hazır paketlerde temizlik:** iki kez okunmuş ("Hazır mısın? Hazır mısın?") ya da İngilizce kalmış Türkçe satırlar
   atılıyor (GTA 6 paketinde ~1.100 satır).
 

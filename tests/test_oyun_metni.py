@@ -55,6 +55,9 @@ def test_pack_hit_does_not_wait_for_script_search(tmp_path):
     class Script:
         calls = 0
 
+        def segment(self, text):
+            return text
+
         def snap(self, text):
             Script.calls += 1
             return "Get in the car, we got company!" if "cornpany" in text else None
@@ -79,3 +82,17 @@ def test_pack_hit_does_not_wait_for_script_search(tmp_path):
     assert got[0].text == "Arabaya bin, misafirimiz var!" and Script.calls == 0
     eng.submit("Get in the car, we got cornpany!", "altyazi", got.append)
     assert got[1].text == "Arabaya bin, misafirimiz var!" and Script.calls == 1
+
+
+def test_segment_restores_lost_spaces(tmp_path):
+    src = tmp_path / "raw.tsv"
+    lines = ["Save for the future.", "The future is bright today.", "Save me right now.", "For the money, always.",
+             "Save it for later, okay?", "Gather the chemicals for Kyle.", "Kyle needs chemicals now.", "Gather round."]
+    src.write_text(HEAD + "".join(f"0000\t0x0\t{i}\tAB\t{t}\n" for i, t in enumerate(lines)), encoding="utf-8")
+    dest = tmp_path / "g.sqlite"
+    om.build(dest, [src])
+    ix = om.ScriptIndex(dest)
+    assert ix.segment("SavefortheFuture") == "Save for the Future"
+    assert ix.segment("GatherChemicalsforKyle") == "Gather Chemicals for Kyle"
+    assert ix.segment("Save for the future.") == "Save for the future.", "doğru yazıya dokunmaz"
+    assert ix.segment("Xylophonequartz") == "Xylophonequartz", "bölünemeyen kalır"

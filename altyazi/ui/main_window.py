@@ -1809,7 +1809,9 @@ class TranslationPage(QWidget):
         self.script_rm = button("Sil", "ghost", self._script_remove)
         script.add(hbox(self.script_l, None, self.script_dl, self.script_rm, spacing=8))
         script.add(label("Kaynak: github.com/psviethoa/gta6-text-en (Xbox 1.0.2.1 metin dökümü, CyberLeek). Program bu "
-                         "metni dağıtmaz; İndir'e basınca doğrudan kaynağından iner ve yalnız bu bilgisayarda durur.",
+                         "metni dağıtmaz; açıksa ilk açılışta bir kez (ya da İndir'e basınca) doğrudan kaynağından iner "
+                         "ve yalnız bu bilgisayarda durur. Boşluğu kaybolmuş okumaları da düzeltir (\"SavefortheFuture\" → "
+                         "\"Save for the Future\").",
                          "faint", wrap=True))
         root.addWidget(script)
         self._script_status()

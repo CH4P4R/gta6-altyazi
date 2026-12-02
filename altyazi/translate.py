@@ -636,7 +636,8 @@ class TranslationEngine:
             from .kalite import konusan
             sp = konusan.split(text)
             body = sp.body if sp else text
-            fixed = sc.snap(body)
+            split = sc.segment(body)                     # boşluğu kaybolmuş sözcükler ("SavefortheFuture")
+            fixed = sc.snap(split) or (split if split != body else None)
         except Exception:  # noqa: BLE001
             log.exception("Oyun metni araması")
             return text
