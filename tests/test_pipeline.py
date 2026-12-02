@@ -439,3 +439,20 @@ def test_image_prompt_asks_claude_once_then_cache(tmp_path):
     eng.submit_image("Press to enter", b"\xff\xd8x", "arayuz", got.append)
     assert v.calls == 1 and got[-1].source.startswith("önbellek")
     assert not make_engine(tmp_path / "b", None, Echo("gemini")).can_read_images if (tmp_path / "b").mkdir() is None else True
+
+
+def test_speaker_mark_at_start_is_not_text():
+    from altyazi.pipeline import clean_ocr
+    assert clean_ocr("II Where were you?") == "Where were you?"
+    assert clean_ocr("ill .1 Get in the car.") == "Get in the car."
+    assert clean_ocr(";I.. Come on, man.") == "Come on, man."
+    assert clean_ocr("I said no.") == "I said no."
+    assert clean_ocr("Ill take it.") == "Ill take it."
+
+
+def test_second_speaker_reply_gets_its_own_block():
+    from altyazi.pipeline import blocks_of
+    rows = [("JASON: You ready?", (0, 0, 100, 20)), ("- Yeah, let's go.", (0, 22, 100, 42))]
+    assert [b[0] for b in blocks_of(rows, 20)] == ["JASON: You ready?", "- Yeah, let's go."]
+    rows = [("You said you would come", (0, 0, 100, 20)), ("- right? I waited.", (0, 22, 100, 42))]
+    assert len(blocks_of(rows, 20)) == 1, "bitmemiş cümlenin devamı ayrılmaz"

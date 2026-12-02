@@ -75,6 +75,7 @@ def test_map_card_is_translated_below_card():
     fake = Fake()
     fake.mode = "map"
     w = make(fake)
+    w.map_mode = "alt"
     frame = np.full((1080, 1920, 3), 60, np.uint8)
     w._watch_screen(frame)
     assert len(w.map_items) == 1
@@ -123,3 +124,58 @@ def test_phone_translation_on_the_bubbles_when_chosen():
     cx, cy = (l + r) / 2, (t + bt) / 2
     assert it.box.left <= cx <= it.box.right and it.box.top <= cy <= it.box.bottom
     assert b.left <= it.box.left and it.box.right <= b.right + 0.02
+
+
+def test_map_texts_are_covered_in_place():
+    """Varsayılan: haritanın kartı ve tuşları yerinde, kendi zemininin renginde Türkçe örtülür."""
+    fake = Fake()
+    fake.mode = "map"
+    w = make(fake)
+    assert w.map_mode == "ust"
+    frame = np.full((1080, 1920, 3), 60, np.uint8)
+    w._watch_screen(frame)
+    texts = [it.translation for it in w.map_items]
+    assert w.map_items and all(it.fill for it in w.map_items)
+    labels = [it for it in w.map_items if it.translation in izleyici.MAP_LABELS.values() and it.box.left > 0.6]
+    assert labels, texts
+    card = [it for it in w.map_items if it.translation.startswith("TR ") and len(it.translation) > 12]
+    assert card, texts
+    ink = {it.ink for it in w.map_items if it not in labels}
+    assert ink <= {"#f5f5f7"}, "koyu zeminde açık yazı"
+
+
+def test_phone_does_not_flicker_when_missed_once_in_the_dark():
+    frame = synthetic_phone()
+    fake = Fake()
+    fake.panel = telefon.find(frame)
+    t = [0.0]
+    w = izleyici.SceneWatcher(fake.read_lines, fake.translate, lambda items: fake.sent.append(list(items)),
+                              clock=lambda: t[0])
+    w._watch_phone(frame)
+    w._watch_phone(frame)
+    assert w.phone_items
+    dark = np.zeros_like(frame)
+    t[0] = 1.6
+    w._watch_phone(dark)                       # bir okumada bulunamadı (karanlık): çeviri yerinde kalır
+    assert w.phone_items
+    t[0] = 3.1
+    w._watch_phone(dark)                       # iki okumadır yok: telefon indirildi
+    assert not w.phone_items
+
+
+def test_slightly_different_reading_of_same_phone_screen_is_not_retranslated():
+    frame = synthetic_phone()
+    fake = Fake()
+    fake.panel = telefon.find(frame)
+    w = make(fake)
+    w._watch_phone(frame)
+    w._watch_phone(frame)
+    shown = [it.translation for it in w.phone_items]
+    n = len(fake.asked)
+    THREAD[2] = ("TO MY TRAILER! Comprendo.", *THREAD[2][1:])    # aynı mesajın bir harf farklı okunuşu
+    try:
+        w._watch_phone(frame)
+        w._watch_phone(frame)
+    finally:
+        THREAD[2] = ("TO MY TRAILER! Comprendo?", *THREAD[2][1:])
+    assert len(fake.asked) == n and [it.translation for it in w.phone_items] == shown

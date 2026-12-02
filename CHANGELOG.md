@@ -3,6 +3,19 @@
 Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyazi/releases) sayfasındadır. Eski bir
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
+## 0.9.9 · Harita ekranı yerinde Türkçe, telefon ve altyazı düzeltmeleri
+- **Harita ekranı oyunun Türkçe sürümü gibi:** sol taraftaki görev listesi ("Hikâye", "İsteğe bağlı", görev adları),
+  seçili görevin kartı (başlık ve açıklama) ve sağ alttaki tuşlar (Ortala, İşaret ekle, Hedef belirle, Menüyü kapat)
+  artık yerinde, kendi zeminlerinin renginde Türkçe. Eski hâli (kartın Türkçesi kartın altında) ayarda duruyor.
+- **Telefon karanlıkta gidip gelmiyor:** telefon bir okumada bulunamayınca çeviri hemen silinmiyor; gerçekten
+  indirilince ~1-2 sn'de kalkıyor.
+- **Mesaj balonları oyun dururken değişmiyor:** aynı ekranın biraz farklı okunuşu yeniden çevrilmiyor.
+- **Altyazı başındaki konuşma işareti** ("II", ";I..") yazı sanılmıyor.
+- **İkinci konuşanın cevabı** (tireyle başlayan satır) ilk konuşanın satırına yapışmıyor, ayrı çevriliyor.
+- **Windows'ta chiaki-ng tam ekrandayken** bilgisayardaki altyazı da görünüyor (ekranın kenarında çizgi çıkmadan).
+- **Hazır paketlerde temizlik:** iki kez okunmuş ("Hazır mısın? Hazır mısın?") ya da İngilizce kalmış Türkçe satırlar
+  atılıyor (GTA 6 paketinde ~1.100 satır).
+
 ## 0.9.8 · Intel Mac sürümü çalışıyor, daha hızlı altyazı
 - **Intel Mac'te çökme düzeltildi:** Apple'ın yazı okuyucusu (Vision) altyazı ve ekran yazıları için aynı anda
   çağrılınca Intel işlemcili Mac'lerde program kapanıyordu; okumalar artık sırayla yapılıyor.

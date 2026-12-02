@@ -325,6 +325,7 @@ class OverlayWindow(_RegionEditing, QWidget):
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.painter_ = painter
         self.hwnd = hwnd
+        self._border_fix = winutil.FullscreenBorderFix(hwnd) if hwnd and sys.platform == "win32" else None
         bridge.shown.connect(self._show)
         bridge.cleared.connect(self._clear)
         bridge.overlaid.connect(self._overlaid)
@@ -346,6 +347,8 @@ class OverlayWindow(_RegionEditing, QWidget):
         if winutil.is_minimized(self.hwnd):
             self.hide()
             return
+        if self._border_fix is not None:
+            self._border_fix.tick()
         b = winutil.video_bounds(self.hwnd)       # oyun görüntüsü (başlık çubuğu/siyah bant hariç): kareyle aynı alan
         if b:
             l, t, r, btm = b
@@ -384,6 +387,8 @@ class OverlayWindow(_RegionEditing, QWidget):
             macutil.raise_overlay(self, mouse=on)
 
     def closeEvent(self, e) -> None:  # noqa: ANN001, N802
+        if getattr(self, "_border_fix", None) is not None:
+            self._border_fix.restore()
         # Kullanıcı bu pencereyi kapatamaz (çerçevesiz, tıklamayı geçirir); kapatma isteği yalnız sistemden gelir
         # (Windows kapanırken, taskkill). Eskiden yalnız katman kapanıyor, program penceresiz açık kalıp port 8787'yi
         # tutuyordu. Sistem kapatmak istiyorsa programın tamamı kapansın.

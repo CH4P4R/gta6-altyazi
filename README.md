@@ -42,6 +42,8 @@ Yalnız altyazı değil: oyundaki telefonun mesajları, araç çağırma, banka 
 
 <p align="center"><img src="docs/img/telefon-demo.png" alt="Oyundaki telefon: önce İngilizce, sonra TV'de Türkçe" width="100%"></p>
 
+<p align="center"><img src="docs/img/harita-demo.png" alt="Harita ekranı: görev listesi, görev kartı ve tuşlar yerinde Türkçe" width="100%"></p>
+
 <sub>Üstteki demo programın gerçek koduyla üretildi: telefonu bulma, yazıları okuma (PP-OCR), yerleşim ve TV
 uygulamasının çizimi. Telefon ekranı bir çizimdir; mesaj Türkçeleri bu demoda elle yazıldı, programda çeviri motorundan
 gelir ("Ücret", "Varış Noktasını Değiştir" programın kendi telefon sözlüğünden).</sub>

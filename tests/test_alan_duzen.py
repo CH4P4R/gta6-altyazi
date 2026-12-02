@@ -75,3 +75,16 @@ def test_overlay_window_edit_mode(qtbot=None):
     assert got and got[0] is ed and abs(ed.regions[1].alan[0] - 0.22) < 0.01
     assert w.painter_.edit is None
     w.close()
+
+
+def test_fullscreen_border_geometry():
+    from altyazi import winutil
+    mon = (0, 0, 1920, 1080)
+    assert winutil.covers_monitor((0, 0, 1920, 1080), mon)
+    assert not winutil.covers_monitor((0, 0, 1280, 720), mon)
+    big = winutil.bordered_rect(mon, 1, 1)
+    assert big == (-1, -1, 1921, 1081), "kenarlık ekran dışında kalır"
+    assert not winutil.covers_monitor(big, mon), "artık tam ekran sayılmaz"
+    fix = winutil.FullscreenBorderFix(0)
+    fix.tick()
+    fix.restore()                              # Windows dışında hiçbir şey yapmaz

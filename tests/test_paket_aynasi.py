@@ -38,3 +38,13 @@ def test_merge_prefers_first_pack():
     assert d["entries"] == {"aaaaaaaaaaaaaaaa": "GT", "bbbbbbbbbbbbbbbb": "GT2", "cccccccccccccccc": "CS3"}
     assert d["segments"] == {"dddddddddddddddd": "parça"} and d["title"] == "Grand Theft Auto VI"
     assert paket_aynasi.entries_of(gz) == ("Grand Theft Auto VI", 4)
+
+
+def test_bad_turkish_lines_are_removed():
+    assert paket_aynasi.bad_turkish("Get in the car, we have to go now")
+    assert paket_aynasi.bad_turkish("Gel buraya hemen. Gel buraya hemen.")
+    assert not paket_aynasi.bad_turkish("Arabaya bin, hemen gitmemiz gerek.")
+    assert not paket_aynasi.bad_turkish("Okay.")
+    d = {"title": "GTA", "entries": {"aaaaaaaaaaaaaaaa": "Arabaya bin.", "bbbbbbbbbbbbbbbb": "What are you doing with this"}}
+    gz, n = paket_aynasi.cleaned(gzip.compress(json.dumps(d).encode()))
+    assert n == 1 and list(json.loads(gzip.decompress(gz))["entries"]) == ["aaaaaaaaaaaaaaaa"]

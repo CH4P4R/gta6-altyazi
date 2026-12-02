@@ -1952,6 +1952,9 @@ class TranslationPage(QWidget):
         self.phone_where = Segmented([("yan", "Telefonun yanında, mesaj panelinde (önerilen)"),
                                       ("ust", "Balonların üstünde")], getattr(c, "telefon_yeri", "yan"))
         self.phone_where.setMaximumWidth(620)
+        self.map_where = Segmented([("ust", "Yerinde, oyunun Türkçesi gibi (önerilen)"),
+                                    ("alt", "Yalnız görev kartı, kartın altında")], getattr(c, "harita_yeri", "ust"))
+        self.map_where.setMaximumWidth(620)
         adv.add(self.slang)
         adv.add(hbox(field("Yazı tanıma", self.ocr_engine), field("Ücretsiz çeviri aygıtı", self.mt_device),
                      field("İşlemci çekirdekleri", self.mt_threads), spacing=16))
@@ -1969,6 +1972,8 @@ class TranslationPage(QWidget):
                       "Yanında: telefonun yanında, telefon ekranının Türkçe kopyası gibi bir panel (mesajlar, taksi, banka, haber "
                       "uygulamaları). "
                       "Üstünde: her mesajın Türkçesi kendi balonunun tam üstünde."))
+        adv.add(field("Haritanın Türkçesi", self.map_where,
+                      "Yerinde: soldaki görev listesi, görev kartı ve tuşlar kendi yerlerinde Türkçe görünür."))
         adv.add(label("Sözlük", "h3"))
         adv.add(label("Her satıra bir terim: <b>İngilizce = Türkçe</b>. İsimleri olduğu gibi bırakmak için iki tarafa "
                       "aynısını yaz (ör. Vice City = Vice City).", "faint", wrap=True))
@@ -2235,6 +2240,7 @@ class TranslationPage(QWidget):
         cfg.ocr.yarim_bekleme_ms = self.wait_partial.value() * 100
         c.oyun_sor = self.ask_game.isChecked()
         c.telefon_yeri = self.phone_where.value() or "yan"
+        c.harita_yeri = self.map_where.value() or "ust"
         c.kalite_bekleme_ms = self.wait.value()
         c.kalite = self.qual_group.value() or "yok"
         c.claude_anahtar = self.key.text().strip()

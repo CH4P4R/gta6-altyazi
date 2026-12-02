@@ -78,6 +78,36 @@ def merged(first_gz: bytes, second_gz: bytes) -> bytes:
     return gzip.compress(json.dumps(out, ensure_ascii=False).encode("utf-8"), 9)
 
 
+_EN_WORDS = frozenset("the and you your with this that what are for have get don't i'm it's we they gonna was is "
+                      "not just can will".split())
+_TR_CHARS = frozenset("çğıöşüÇĞİÖŞÜ")
+
+
+def bad_turkish(tr: str) -> bool:
+    """Paketteki bozuk Türkçe: İngilizce kalmış ya da aynı cümle iki kez okunmuş (ör. "Gel buraya. Gel buraya.")."""
+    words = tr.lower().split()
+    if len(words) >= 5 and not (_TR_CHARS & set(tr)) and sum(w.strip(".,!?") in _EN_WORDS for w in words) * 3 >= len(words):
+        return True
+    n = len(words)
+    return n >= 4 and n % 2 == 0 and words[: n // 2] == words[n // 2:]
+
+
+def cleaned(gz: bytes) -> tuple[bytes, int]:
+    """Paketten bozuk Türkçe satırları atar; (yeni paket, atılan satır sayısı)."""
+    d = json.loads(gzip.decompress(gz).decode("utf-8-sig"))
+    removed = 0
+    for section in ("entries", "segments"):
+        sec = d.get(section)
+        if isinstance(sec, dict):
+            bad = [k for k, v in sec.items() if isinstance(v, str) and bad_turkish(v)]
+            for k in bad:
+                del sec[k]
+            removed += len(bad)
+    if not removed:
+        return gz, 0
+    return gzip.compress(json.dumps(d, ensure_ascii=False).encode("utf-8"), 9), removed
+
+
 def entries_of(gz: bytes) -> tuple[str, int]:
     d = json.loads(gzip.decompress(gz).decode("utf-8-sig"))
     n = len(d.get("entries") or {}) + len(d.get("segments") or {})
@@ -160,6 +190,14 @@ def main(out: Path) -> int:
     if not index:
         print("Hiç paket alınamadı")
         return 1
+    # Bozuk Türkçe satırlar (İngilizce kalmış, iki kez okunmuş) bütün paketlerden atılır
+    for pid, info in index.items():
+        path = out / f"{pid}.json.gz"
+        gz, removed = cleaned(path.read_bytes())
+        if removed:
+            path.write_bytes(gz)
+            info.update({"entries": entries_of(gz)[1], "sha256": hashlib.sha256(gz).hexdigest(), "size": len(gz)})
+            print(f"Temizlik: {pid} {removed} bozuk satır atıldı")
     packs = sorted(index.values(), key=lambda p: (p["auto"], p["title"]))
     (out / "index.json").write_text(json.dumps({"updated": int(time.time()), "packs": packs}, ensure_ascii=False,
                                                indent=1), encoding="utf-8")

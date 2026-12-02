@@ -76,8 +76,17 @@ class MultiSink:
 _LETTER = re.compile(r"[A-Za-z]")
 
 
+# Altyazının başındaki konuşma işareti (oyunun konuşan simgesi) harf okunuyor: "II", "ill .1", ";I..". Ardından büyük
+# harfle başlayan gerçek cümle gelirse atılır ("Ill take it" = "I'll" dokunulmaz).
+_SPEAKER_MARK = re.compile(r"^(?:(?:II|Il|lI|ll|ill|I\.+|[;:]+[Il1]*\.*|\.\d+|[.,;:]{2,})\s+){1,3}(?=[A-Z\"'(])")
+# Yeni konuşan: tireyle başlayan satır ya da "AD:" ile başlayan satır (adı okunmayan ikinci konuşanın cevabı önceki
+# konuşanın satırına yapışmasın).
+_NEW_SPEAKER = re.compile(r"^\s*(?:[-–—]\s*\S|[A-Z][A-Za-z.'\- ]{0,24}:\s)")
+
+
 def clean_ocr(text: str) -> str:
     text = text.replace("|", "I").replace("’", "'").replace("`", "'")
+    text = _SPEAKER_MARK.sub("", text)
     text = re.sub(r"\s+([,.!?])", r"\1", text)
     text = re.sub(r"(?<=\w)'\s+(t|s|ll|re|ve|d|m)\b", r"'\1", text)   # "can' t" -> "can't"
     return re.sub(r"\s+", " ", text).strip()
@@ -149,7 +158,9 @@ def blocks_of(rows: list[tuple[str, tuple[int, int, int, int]]], line_h: float, 
         # aynı paragraftır; görev yazısı hep bitmiş bir cümlenin altında durur
         unfinished = bool(blocks) and not _SENT_END.search(blocks[-1][0])
         sep = i in separate
-        if blocks and not sep and not prev_sep and (gap <= gap_ratio * line_h or (unfinished and gap <= 1.2 * line_h)):
+        speaker = bool(blocks) and bool(_NEW_SPEAKER.match(text)) and not unfinished
+        if blocks and not sep and not prev_sep and not speaker and (
+                gap <= gap_ratio * line_h or (unfinished and gap <= 1.2 * line_h)):
             bb = blocks[-1][1]
             blocks[-1][0] += " " + text
             blocks[-1][1] = (min(bb[0], rb[0]), bb[1], max(bb[2], rb[2]), max(bb[3], rb[3]))
@@ -416,6 +427,7 @@ class Pipeline:
 
         w = SceneWatcher(read_lines, self.engine.translate_now, on_items, lookup=self.engine.lookup)
         w.phone_mode = getattr(self.cfg.ceviri, "telefon_yeri", "yan")
+        w.map_mode = getattr(self.cfg.ceviri, "harita_yeri", "ust")
         return w
 
     # ------------------------------------------------------------------ yaşam döngüsü

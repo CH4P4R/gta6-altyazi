@@ -25,6 +25,9 @@ class Found:
     # Kartın yazılarını çevreleyen kutu (0–1, kareye göre).
     box: TextBox = field(default_factory=lambda: TextBox(0, 0, 0, 0))
     line_height: float = 0.0
+    # Yerinde örtmek için: başlığın ve cümle satırlarının kutuları (yoksa None).
+    title_box: Optional[TextBox] = None
+    body_box: Optional[TextBox] = None
 
 
 _MAP_KEYS = frozenset(["recenter", "2d view", "3d view", "add marker", "remove marker", "set destination",
@@ -139,7 +142,11 @@ def find(reading: Reading) -> Optional[Found]:
     # bölünen kelime ("burned-" / "out the") birleşik kalır.
     texts = [_ICON_CRUMBS.sub("", " ".join(ln[0] for ln in s).replace("- ", "-")) for s in sentences]
     heading = _TITLE_TAIL.sub("", title[0] if title is not None else "")
-    return Found(heading, texts, box, heights[len(heights) // 2])
+    body = first[1].copy()
+    for ln in card[1:]:
+        body = body.union(ln[1])
+    return Found(heading, texts, box, heights[len(heights) // 2],
+                 title[1].copy() if title is not None else None, body)
 
 
 def frame(box: TextBox, image) -> Optional[TextBox]:

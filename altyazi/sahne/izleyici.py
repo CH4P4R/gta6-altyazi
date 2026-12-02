@@ -29,6 +29,21 @@ from .metin import Reading, TextBox, TextLine
 log = logging.getLogger(__name__)
 
 MAP_KEYS = {"recenter", "2d view", "3d view", "add marker", "set destination", "close menu"}
+# Harita ekranındaki sabit yazılar (tuşlar ve sol listenin başlıkları): yapay zekâya sorulmaz.
+MAP_LABELS = {"recenter": "ORTALA", "2d view": "2B GÖRÜNÜM", "3d view": "3B GÖRÜNÜM", "add marker": "İŞARET EKLE",
+              "remove marker": "İŞARETİ KALDIR", "set destination": "HEDEF BELİRLE",
+              "remove destination": "HEDEFİ KALDIR", "close menu": "MENÜYÜ KAPAT", "story": "HİKÂYE",
+              "optional": "İSTEĞE BAĞLI", "jason only": "SADECE JASON", "lucia only": "SADECE LUCIA",
+              "side activities": "YAN ETKİNLİKLER", "activities": "ETKİNLİKLER", "businesses": "İŞLETMELER",
+              "properties": "MÜLKLER", "stores": "MAĞAZALAR", "services": "HİZMETLER", "legend": "LEJANT",
+              "zoom": "YAKINLAŞTIR", "back": "GERİ", "select": "SEÇ", "scroll": "KAYDIR", "filter": "FİLTRE",
+              "waypoint": "YOL İŞARETİ", "quick gps": "HIZLI GPS"}
+_MAP_LABELS_NS = {k.replace(" ", ""): v for k, v in MAP_LABELS.items()}   # okumada boşluk kaybolabiliyor ("2DVIEW")
+
+
+def map_label(text: str) -> str | None:
+    k = normalize(text)
+    return MAP_LABELS.get(k) or _MAP_LABELS_NS.get(k.replace(" ", ""))
 CALL_STATUS = {"calling...": "aranıyor…", "calling…": "aranıyor…", "calling": "aranıyor…",
                "incoming call": "arıyor…", "incoming call...": "arıyor…"}
 MAP_TERMS = [("KAPALI TUTULMASI", "DEPOSU"), ("Kapalı Tutulması", "Deposu"), ("kapalı tutulması", "deposu"),
@@ -84,6 +99,37 @@ def tr_upper(text: str) -> str:
     return text.replace("i", "İ").replace("ı", "I").upper()
 
 
+def map_cover(m, tr: str, color, label: bool = False) -> ScreenItem | None:  # noqa: ANN001
+    """Haritadaki bir yazının yerinde Türkçesi: yazının çevresindeki zeminin rengiyle örtülür (yazının kendisinden
+    değil, kenarlarından ölçülür); zemin koyuysa beyaz, açıksa koyu yazı. Sağ alttaki tuş yazıları haritanın üstünde
+    durduğu için koyu yarı saydam kutuda beyaz yazılır."""
+    if not tr:
+        return None
+    b = m.box
+    pad_x, pad_y = 0.004, 0.005
+    if label:
+        fill, ink, alpha = (29, 31, 42), "#ffffff", None
+    else:
+        points = []
+        for f in (0.08, 0.3, 0.5, 0.7, 0.92):
+            x = b.left + (b.right - b.left) * f
+            points += [(x, b.top - pad_y * 1.4), (x, b.bottom + pad_y * 1.4)]
+        points += [(b.left - pad_x * 1.6, (b.top + b.bottom) / 2)]
+        found = sorted((c for c in (color(x, y) for x, y in points) if c is not None),
+                       key=lambda c: c[0] * 299 + c[1] * 587 + c[2] * 114)
+        if not found:
+            return None
+        fill = found[len(found) // 2]
+        light = (fill[0] * 299 + fill[1] * 587 + fill[2] * 114) // 1000 > 140
+        ink, alpha = ("#1c1c1e" if light else "#f5f5f7"), None
+    item = ScreenItem(m.text, tr, TextBox(b.left - pad_x, b.top - pad_y, b.right + pad_x * (6 if label else 2),
+                                          b.bottom + pad_y), m.line_height)
+    item.fill = "#%02x%02x%02x" % (int(fill[0]), int(fill[1]), int(fill[2]))
+    item.ink = ink
+    item.alpha = alpha
+    return item
+
+
 class SceneWatcher:
     """offer(frame) her karede çağrılır (hemen döner). Türkçeler değişince on_items(liste) çağrılır (boş: hepsi kalktı).
 
@@ -104,6 +150,7 @@ class SceneWatcher:
         self.lock = threading.Lock()
         self.enabled = True
         self.phone_mode = "yan"                       # yan: telefonun yanında mesaj paneli (Nino) | ust: balonların üstünde
+        self.map_mode = "ust"                         # ust: haritanın yazıları yerinde | alt: kart altında
         self.tracker = telefon.Tracker()
         # telefon
         self.phone_items: list[ScreenItem] = []
@@ -117,6 +164,7 @@ class SceneWatcher:
         self.phone_memory: dict[str, str] = {}
         self.phone_texts: list[str] = []
         self.phone_panel_box: TextBox | None = None
+        self.phone_misses = 0              # telefonun art arda bulunamadığı okuma sayısı (karanlıkta bir iki kare kaçar)
         # harita ve mesaj kartı
         self.map_items: list[ScreenItem] = []
         self.map_key = ""
@@ -229,9 +277,13 @@ class SceneWatcher:
             return
         panel = self.tracker.locate(frame)
         if panel is None:
-            if self.phone_items and self.now() - self.phone_seen > 1.2:
+            # Karanlık sahnede telefon bir iki okumada bulunamayabiliyor; çeviri hemen silinip yeniden çizilmesin
+            # (gidip gelme). Telefon gerçekten indirildiyse iki okumada (~1-2 sn) kalkar.
+            self.phone_misses += 1
+            if self.phone_items and self.phone_misses >= 2 and self.now() - self.phone_seen > 1.2:
                 self._clear_phone()
             return
+        self.phone_misses = 0
         self.phone_panel_box = panel.box
         reading = self._reading(frame, panel.box)
         if any(normalize(ln.text) in MAP_KEYS for ln in reading.lines):
@@ -249,6 +301,9 @@ class SceneWatcher:
         key = "|".join(f"{normalize(m.text)}@{int((m.box.top - panel.box.top) * 60)}" for m in msgs)
         if key == self.phone_key:
             return
+        if self.phone_items and self._same_phone_screen(msgs, panel):
+            self.phone_key = key                  # aynı ekranın biraz farklı okunuşu (oyun durdu, ışık oynadı):
+            return                                # balonlar yeniden çevrilip değişmesin
         if self.phone_base is not None and self.phone_items:     # sohbet kaydırıldıysa eski Türkçeler hemen kalkar
             now = {normalize(m.text): m.box.top - panel.box.top for m in msgs}
             keys = [normalize(it.source) for it in self.phone_base[1] if not it.backdrop]
@@ -351,6 +406,20 @@ class SceneWatcher:
                  f" ({shown[0].source[:40]} → {shown[0].translation[:40]})" if shown else "", "" if chat else " · uygulama")
         self._emit()
 
+    def _same_phone_screen(self, msgs, panel) -> bool:  # noqa: ANN001
+        """Ekrandaki mesajlar öncekilerle aynı mı: sayıları ve yerleri aynı, her biri öncekine %88+ benziyor."""
+        old = self.phone_texts
+        if not old or len(old) != len(msgs):
+            return False
+        from rapidfuzz import fuzz
+        for m, prev in zip(msgs, old):
+            if fuzz.ratio(normalize(m.text), normalize(prev)) < 88:
+                return False
+            anchor = self.phone_anchors.get(normalize(prev))
+            if anchor is not None and abs(anchor - (m.box.top - panel.box.top)) > 0.02:
+                return False
+        return True
+
     def _track_phone(self, frame: np.ndarray) -> None:
         """Türkçeler balonların üstündeyken telefon elde sallanır: yalnız telefonun yeri bulunur, örtüler kaydırılır."""
         base = self.phone_base
@@ -376,7 +445,7 @@ class SceneWatcher:
         self._emit()
 
     # ------------------------------------------------------------------ harita ve mesaj kartı
-    KEYS_REGION = TextBox(0.80, 0.68, 1.0, 0.97)       # haritanın tuş listesi ("RECENTER", "SET DESTINATION")
+    KEYS_REGION = TextBox(0.78, 0.66, 1.0, 1.0)       # haritanın tuş listesi ("RECENTER", "SET DESTINATION")
     CARD_REGION = TextBox(0.50, 0.40, 1.0, 1.0)        # telefona gelen mesaj/arama kartı (sağ alt)
 
     def _watch_screen(self, frame: np.ndarray) -> None:
@@ -390,7 +459,17 @@ class SceneWatcher:
             self.map_seen_until = self.now() + 8
             self.map_missing = 0
             card = harita.find(reading)
-            if card is not None:
+            if self.map_mode == "ust":
+                # Küçültülmüş tam ekran okumasında küçük yazıların boşlukları kayboluyor ("GatherChemicalsforKyle"):
+                # sol liste ve kart kendi yerinden tam çözünürlükte yeniden okunur.
+                left = self._reading(frame, TextBox(0.0, 0.0, 0.31, 1.0))
+                if card is not None:
+                    b = card.box
+                    sharp = harita.find(self._reading(frame, TextBox(max(0.0, b.left - 0.05), max(0.0, b.top - 0.06),
+                                                                     min(1.0, b.right + 0.15), min(1.0, b.bottom + 0.04))))
+                    card = sharp or card
+                self._map_in_place(Reading(left.lines + keys.lines), card, frame)
+            elif card is not None:
                 self._show_map_card(card, frame)
             elif self.map_items:
                 self.map_items, self.map_key = [], ""
@@ -406,6 +485,97 @@ class SceneWatcher:
         card = Reading([ln for ln in reading.lines if ln.box and ln.box.left > 0.5 and ln.box.top > 0.4])
         if card.lines:
             self._message(card)
+
+    def _map_in_place(self, reading: Reading, card, frame: np.ndarray) -> None:  # noqa: ANN001
+        """Harita ekranının yazıları yerinde Türkçe: soldaki liste ve başlıkları, seçili görevin kartı, sağ alttaki
+        tuşlar. Her yazının kendi zemininin renginde örtülür (oyunun Türkçe sürümü gibi)."""
+        from . import menu
+        from .metin import letter_count
+        msgs: list[telefon.Message] = []
+        kinds: list[str] = []
+        for ln in reading.lines:
+            b = ln.box
+            if b is None:
+                continue
+            text = menu.clean(ln.text)
+            k = normalize(text)
+            if not k or (card is not None and b.top >= card.box.top - 0.01 and b.bottom <= card.box.bottom + 0.01
+                         and b.left >= card.box.left - 0.01):
+                continue                              # kartın satırları aşağıda kart olarak örtülür
+            if map_label(text):
+                msgs.append(telefon.Message(text, b, b.bottom - b.top))
+                kinds.append("etiket")
+            elif b.right <= 0.31 and b.top > 0.03 and letter_count(text) >= 3 and not any(c in "ğışĞİŞ" for c in text):
+                msgs.append(telefon.Message(text, b, b.bottom - b.top))       # sol listedeki görev adı
+                kinds.append("baslik" if text == text.upper() else "liste")
+        title_tr = body_tr = None
+        if card is not None and card.sentences and not any(c in "ğışĞİŞ" for c in " ".join(card.sentences)):
+            if card.title and card.title_box is not None:
+                # Büyük harfli başlıkta boşluklar okunmayabiliyor ("ROBVICKI'SBOSS"); soldaki listede seçili görev
+                # aynı addır: oradan alınır.
+                ns = normalize(card.title).replace(" ", "")
+                same = next((m.text for m, kd in zip(msgs, kinds) if kd == "liste"
+                             and normalize(m.text).replace(" ", "") == ns), None)
+                if same:
+                    card.title = same
+                if is_place_name(card.title, " ".join(card.sentences)):
+                    title_tr = card.title
+                else:
+                    title_tr = self._map_tr(card.title.title(), upper=True)
+            body_tr = self._map_tr(" ".join(card.sentences))     # açıklama tek parça: Türkçe cümle akıcı kalır
+        key = "|".join(normalize(m.text) for m in msgs) + "#" + (normalize(" ".join(card.sentences)) if card else "")
+        if key == self.map_key and self.map_items:
+            return
+        futures = {}
+        texts: list[str] = []
+        for m, kind in zip(msgs, kinds):
+            k = normalize(m.text)
+            if kind == "etiket":
+                texts.append(map_label(m.text) or "")
+            else:
+                cached = self.map_memory.get("satir:" + k)
+                if cached is not None:
+                    texts.append(cached[0])
+                else:
+                    texts.append("")
+                    futures[len(texts) - 1] = (k, kind, self.tr_pool.submit(
+                        self._map_tr, m.text.title() if kind == "baslik" else m.text, kind == "baslik"))
+        for i, (k, _kind, fut) in futures.items():
+            try:
+                texts[i] = fut.result(timeout=25) or ""
+            except Exception:  # noqa: BLE001
+                texts[i] = ""
+            if texts[i]:
+                self.map_memory["satir:" + k] = [texts[i]]
+        color = telefon.sampler(frame)
+        items = [it for it in (map_cover(m, t, color, kind == "etiket" and m.box.left > 0.6)
+                               for m, t, kind in zip(msgs, texts, kinds))
+                 if it is not None]
+        if card is not None and body_tr and card.body_box is not None:
+            if title_tr and card.title_box is not None:
+                items.append(map_cover(telefon.Message(card.title, card.title_box,
+                                                       card.title_box.bottom - card.title_box.top), title_tr, color))
+            items.append(map_cover(telefon.Message(" ".join(card.sentences), card.body_box, card.line_height),
+                                   map_terms(body_tr), color))
+            items = [it for it in items if it is not None]
+        self.map_key = key
+        self.map_items = items
+        if items:
+            log.info("harita: %d yazı yerinde Türkçe%s", len(items),
+                     f" (kart: {card.title or card.sentences[0][:30]})" if card is not None and card.sentences else "")
+        self._emit()
+
+    def _map_tr(self, text: str, upper: bool = False) -> str:
+        if map_label(text):
+            return map_label(text)
+        tr = telefon.glossary(text) or self.lookup(text)
+        if not tr:
+            try:
+                tr = self.translate(text, "arayuz", []) or ""
+            except Exception:  # noqa: BLE001
+                tr = ""
+        tr = without_icons(tr).strip()
+        return tr_upper(tr) if upper and tr else map_terms(tr)
 
     def _show_map_card(self, card, frame: np.ndarray) -> None:  # noqa: ANN001
         whole = " ".join([card.title, *card.sentences])

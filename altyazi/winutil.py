@@ -372,3 +372,88 @@ if IS_MAC:
     for _name in ("add_cuda_dll_dirs", "client_bounds", "find_window", "firewall_allow", "firewall_ok", "frame_bounds",
                   "is_minimized", "keep_awake", "list_windows", "network_is_public", "set_autostart", "set_dpi_aware"):
         globals()[_name] = getattr(_mac, _name)
+
+
+# ---------------------------------------------------------------------- chiaki-ng tam ekranken katman
+# Windows, tam ekran (ekranı birebir kaplayan, kenarlıksız) OpenGL penceresini "tam ekran" sayıp üstündeki saydam katmanı
+# çizmeyebiliyor (Qt'nin belgelediği DWM davranışı): chiaki-ng tam ekrandayken bilgisayardaki altyazı görünmüyordu.
+# Çare: pencereye 1 piksellik kenarlık (WS_BORDER) eklenir ve kenarlık kalınlığı kadar ekran dışına taşırılır; böylece
+# pencere artık tam ekran sayılmaz, katman üstte görünür, kenarlık ekran dışında kaldığı için çizgi de görünmez.
+# Katman kapanınca pencere eski hâline döner.
+GWL_STYLE = -16
+WS_BORDER = 0x00800000
+SWP_NOZORDER, SWP_NOACTIVATE, SWP_FRAMECHANGED = 0x0004, 0x0010, 0x0020
+
+
+def covers_monitor(rect: tuple[int, int, int, int], monitor: tuple[int, int, int, int], slack: int = 0) -> bool:
+    """Pencere ekranı tam kaplıyor mu (l, t, r, b)."""
+    return all(abs(a - b) <= slack for a, b in zip(rect, monitor))
+
+
+def bordered_rect(monitor: tuple[int, int, int, int], bx: int, by: int) -> tuple[int, int, int, int]:
+    """Kenarlık eklenen tam ekran pencerenin yeri: kenarlık kalınlığı kadar ekran dışına taşar."""
+    l, t, r, b = monitor
+    return l - bx, t - by, r + bx, b + by
+
+
+class FullscreenBorderFix:
+    def __init__(self, hwnd: int):
+        self.hwnd = hwnd
+        self.saved: tuple[int, tuple[int, int, int, int]] | None = None    # (eski stil, eski yer)
+
+    def _rects(self) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]] | None:
+        user32 = ctypes.windll.user32
+        r = wintypes.RECT()
+        if not user32.GetWindowRect(wintypes.HWND(self.hwnd), ctypes.byref(r)):
+            return None
+
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                        ("dwFlags", wintypes.DWORD)]
+        mon = user32.MonitorFromWindow(wintypes.HWND(self.hwnd), 2)      # MONITOR_DEFAULTTONEAREST
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        if not user32.GetMonitorInfoW(mon, ctypes.byref(info)):
+            return None
+        m = info.rcMonitor
+        return (r.left, r.top, r.right, r.bottom), (m.left, m.top, m.right, m.bottom)
+
+    def tick(self) -> None:
+        """Katman açıkken düzenli çağrılır: pencere tam ekrana geçtiyse kenarlık eklenir; çıktıysa kayıt bırakılır."""
+        if not IS_WIN or not self.hwnd:
+            return
+        try:
+            got = self._rects()
+            if got is None:
+                return
+            rect, monitor = got
+            user32 = ctypes.windll.user32
+            bx, by = user32.GetSystemMetrics(5) or 1, user32.GetSystemMetrics(6) or 1   # SM_CXBORDER, SM_CYBORDER
+            if self.saved is None:
+                if covers_monitor(rect, monitor):
+                    style = user32.GetWindowLongW(wintypes.HWND(self.hwnd), GWL_STYLE)
+                    if style & WS_BORDER:
+                        return
+                    self.saved = (style, rect)
+                    user32.SetWindowLongW(wintypes.HWND(self.hwnd), GWL_STYLE, style | WS_BORDER)
+                    l, t, r, b = bordered_rect(monitor, bx, by)
+                    user32.SetWindowPos(wintypes.HWND(self.hwnd), None, l, t, r - l, b - t,
+                                        SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+                    log.info("chiaki-ng tam ekran: altyazı üstte görünsün diye pencereye ince kenarlık eklendi")
+            elif not covers_monitor(rect, bordered_rect(monitor, bx, by), slack=2):
+                self.saved = None                  # kullanıcı tam ekrandan çıktı: chiaki kendi stilini kurar
+        except Exception as e:  # noqa: BLE001
+            log.debug("tam ekran kenarlık: %s", e)
+
+    def restore(self) -> None:
+        if not IS_WIN or self.saved is None:
+            return
+        style, (l, t, r, b) = self.saved
+        self.saved = None
+        try:
+            user32 = ctypes.windll.user32
+            user32.SetWindowLongW(wintypes.HWND(self.hwnd), GWL_STYLE, style)
+            user32.SetWindowPos(wintypes.HWND(self.hwnd), None, l, t, r - l, b - t,
+                                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)
+        except Exception as e:  # noqa: BLE001
+            log.debug("tam ekran kenarlık geri alınamadı: %s", e)
