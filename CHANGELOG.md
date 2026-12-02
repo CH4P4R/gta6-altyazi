@@ -3,6 +3,12 @@
 Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyazi/releases) sayfasındadır. Eski bir
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
+## Sıradaki sürüm
+- **Paket aynası:** CouchSubs'ın paket sunucusu 2 Aralık'tan beri aynamıza erişim vermiyor (HTTP 403). Bunu
+  "otomatik kopyalanmak istemiyoruz" diye kabul edip onların sunucusuna istek göndermeyi bıraktık. GTA 6 paketi
+  GameTranslator'ın paketinden geliyor ve oyunun satırlarının yine %99'unu kapsıyor. Bir kaynak geçici olarak yanıt
+  vermezse paket listeden düşmüyor, önceki sürümüyle kalıyor.
+
 ## 0.9.10 · Harita ekranı yerinde Türkçe, telefon ve altyazı düzeltmeleri, OBS'te ekran yazıları
 - **Harita ekranı oyunun Türkçe sürümü gibi:** sol taraftaki görev listesi ("Hikâye", "İsteğe bağlı", görev adları),
   seçili görevin kartı (başlık ve açıklama) ve sağ alttaki tuşlar (Ortala, İşaret ekle, Hedef belirle, Menüyü kapat)

@@ -48,3 +48,19 @@ def test_bad_turkish_lines_are_removed():
     d = {"title": "GTA", "entries": {"aaaaaaaaaaaaaaaa": "Arabaya bin.", "bbbbbbbbbbbbbbbb": "What are you doing with this"}}
     gz, n = paket_aynasi.cleaned(gzip.compress(json.dumps(d).encode()))
     assert n == 1 and list(json.loads(gzip.decompress(gz))["entries"]) == ["aaaaaaaaaaaaaaaa"]
+
+
+def test_failed_source_keeps_previous_packs_but_not_couchsubs(tmp_path, monkeypatch):
+    prev = {"packs": [{"id": "gta-6", "title": "Grand Theft Auto VI", "entries": 9, "source": "GameTranslator"},
+                      {"id": "pool-gta-6", "title": "ek", "entries": 3, "source": "CouchSubs"}]}
+
+    def fake_get(url, tries=3):
+        if url == paket_aynasi.OWN_INDEX:
+            return json.dumps(prev).encode()
+        assert "couchsubs" not in url, "CouchSubs'a istek gitmez"
+        raise OSError("yanıt yok")
+
+    monkeypatch.setattr(paket_aynasi, "get", fake_get)
+    assert paket_aynasi.main(tmp_path) == 0
+    ids = [p["id"] for p in json.loads((tmp_path / "index.json").read_text())["packs"]]
+    assert ids == ["gta-6"]

@@ -12,6 +12,7 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -114,15 +115,29 @@ def entries_of(gz: bytes) -> tuple[str, int]:
     return str(d.get("title") or ""), n
 
 
+# 2 Aralık 2026'dan beri CouchSubs'ın paket sunucusu aynamıza HTTP 403 veriyor. Bunu "otomatik kopyalanmak
+# istemiyoruz" diye kabul ediyoruz: sunucularına artık istek gönderilmez (engeli aşmaya çalışılmaz). Açıkça izin
+# verirlerse PAKET_COUCHSUBS=1 ortam değişkeniyle yeniden açılır.
+USE_COUCHSUBS = os.environ.get("PAKET_COUCHSUBS") == "1"
+OWN_INDEX = "https://github.com/CH4P4R/gta6-altyazi/releases/download/paketler/index.json"
+
+
 def main(out: Path) -> int:
     out.mkdir(parents=True, exist_ok=True)
     index: dict[str, dict] = {}
-    # 1) CouchSubs (öncelikli: GTA 6 ve güncel sürümler)
+    # Önceki listemiz: bir kaynak bu sefer yanıt vermezse paket listeden düşmesin (dosyası sürüm sayfasında duruyor)
     try:
-        cat = json.loads(get(COUCHSUBS).decode("utf-8")).get("packs") or []
+        previous = {p["id"]: p for p in json.loads(get(OWN_INDEX).decode("utf-8")).get("packs") or []}
     except Exception as e:  # noqa: BLE001
-        print("CouchSubs listesi alınamadı:", e)
-        cat = []
+        print("Önceki paket listesi alınamadı:", e)
+        previous = {}
+    # 1) CouchSubs (yalnız açıkça izin verilirse; bkz. USE_COUCHSUBS)
+    cat = []
+    if USE_COUCHSUBS:
+        try:
+            cat = json.loads(get(COUCHSUBS).decode("utf-8")).get("packs") or []
+        except Exception as e:  # noqa: BLE001
+            print("CouchSubs listesi alınamadı:", e)
     for p in cat:
         pid = p.get("id", "")
         try:
@@ -187,18 +202,25 @@ def main(out: Path) -> int:
             print("GameTranslator:", pid, n)
         except Exception as e:  # noqa: BLE001
             print("  indirilemedi:", pid, e)
+    # Bu sefer alınamayan GameTranslator paketleri önceki sürümleriyle listede kalır (CouchSubs'tan gelenler kalmaz)
+    for pid, info in previous.items():
+        if pid not in index and "CouchSubs" not in str(info.get("source", "")):
+            index[pid] = info
+            print("Önceki sürüm korundu:", pid)
     if not index:
         print("Hiç paket alınamadı")
         return 1
     # Bozuk Türkçe satırlar (İngilizce kalmış, iki kez okunmuş) bütün paketlerden atılır
     for pid, info in index.items():
         path = out / f"{pid}.json.gz"
+        if not path.exists():
+            continue                                   # önceki sürümden korunan paket: dosyası sürüm sayfasında
         gz, removed = cleaned(path.read_bytes())
         if removed:
             path.write_bytes(gz)
             info.update({"entries": entries_of(gz)[1], "sha256": hashlib.sha256(gz).hexdigest(), "size": len(gz)})
             print(f"Temizlik: {pid} {removed} bozuk satır atıldı")
-    packs = sorted(index.values(), key=lambda p: (p["auto"], p["title"]))
+    packs = sorted(index.values(), key=lambda p: (bool(p.get("auto")), str(p.get("title", ""))))
     (out / "index.json").write_text(json.dumps({"updated": int(time.time()), "packs": packs}, ensure_ascii=False,
                                                indent=1), encoding="utf-8")
     print(f"{len(packs)} paket hazır")
