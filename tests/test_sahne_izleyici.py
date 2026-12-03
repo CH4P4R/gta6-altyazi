@@ -179,3 +179,27 @@ def test_slightly_different_reading_of_same_phone_screen_is_not_retranslated():
     finally:
         THREAD[2] = ("TO MY TRAILER! Comprendo?", *THREAD[2][1:])
     assert len(fake.asked) == n and [it.translation for it in w.phone_items] == shown
+
+
+def test_map_card_label_icon_line_and_key_prompt_in_place():
+    """Kart etiketi ("GOAL $1,400" → yalnız "HEDEF"), ⓘ simgeli cümle simge açıkta kalarak, kartın altındaki
+    "△ OPEN BUCKME" tuşu △ görünür kalarak Türkçe örtülür."""
+    from altyazi.sahne import harita
+    from altyazi.sahne.metin import Reading, TextBox, TextLine
+    reading = Reading([TextLine("SAVE FOR THE FUTURE", TextBox(0.577, 0.425, 0.700, 0.458)),
+                       TextLine("i Family Savings will earn interest", TextBox(0.548, 0.478, 0.760, 0.506)),
+                       TextLine("GOAL $1,400 / $5,000", TextBox(0.548, 0.521, 0.690, 0.549)),
+                       TextLine("△ OPEN BUCKME", TextBox(0.585, 0.600, 0.690, 0.625))])
+    card = harita.find(reading)
+    assert card and card.icon_lead == [True]
+    fake = Fake()
+    w = make(fake)
+    w._map_in_place(reading, card, np.full((1080, 1920, 3), 60, np.uint8))
+    by = {it.translation: it for it in w.map_items}
+    goal = by["HEDEF"]
+    assert goal.box.right < 0.62                                       # rakamlar ($1,400 / $5,000) açıkta
+    info = by["TR Family Savings will earn interest"]
+    assert info.box.left > 0.57                                        # ⓘ simgesi açıkta
+    key = next(it for t, it in by.items() if "BUCKME" in t)
+    assert key.box.left > 0.60 and key.translation == key.translation.upper()   # △ açıkta, büyük harf
+    assert "GOAL $1,400 / $5,000" not in [a[0] for a in fake.asked]   # etiket sözlükten, çevirmene gitmez

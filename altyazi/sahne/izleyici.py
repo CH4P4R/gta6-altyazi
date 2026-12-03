@@ -463,12 +463,17 @@ class SceneWatcher:
                 # Küçültülmüş tam ekran okumasında küçük yazıların boşlukları kayboluyor ("GatherChemicalsforKyle"):
                 # sol liste ve kart kendi yerinden tam çözünürlükte yeniden okunur.
                 left = self._reading(frame, TextBox(0.0, 0.0, 0.31, 1.0))
+                extra: list = []
                 if card is not None:
                     b = card.box
-                    sharp = harita.find(self._reading(frame, TextBox(max(0.0, b.left - 0.05), max(0.0, b.top - 0.06),
-                                                                     min(1.0, b.right + 0.15), min(1.0, b.bottom + 0.04))))
+                    # kartın altındaki tuş ("△ OPEN BUCKME") da okunsun diye alan biraz aşağı uzar
+                    near = self._reading(frame, TextBox(max(0.0, b.left - 0.05), max(0.0, b.top - 0.06),
+                                                        min(1.0, b.right + 0.15), min(1.0, b.bottom + 0.12)))
+                    sharp = harita.find(near)
                     card = sharp or card
-                self._map_in_place(Reading(left.lines + keys.lines), card, frame)
+                    extra = [ln for ln in near.lines if ln.box is not None and ln.box.left > 0.31
+                             and not (ln.box.left >= self.KEYS_REGION.left and ln.box.top >= self.KEYS_REGION.top)]
+                self._map_in_place(Reading(left.lines + keys.lines + extra), card, frame)
             elif card is not None:
                 self._show_map_card(card, frame)
             elif self.map_items:
@@ -490,19 +495,44 @@ class SceneWatcher:
         """Harita ekranının yazıları yerinde Türkçe: soldaki liste ve başlıkları, seçili görevin kartı, sağ alttaki
         tuşlar. Her yazının kendi zemininin renginde örtülür (oyunun Türkçe sürümü gibi)."""
         from . import menu
-        from .metin import letter_count
+        from .metin import ButtonPrompts, letter_count
         msgs: list[telefon.Message] = []
         kinds: list[str] = []
+        fixed: dict[int, str] = {}                     # sabit çevirisi olan yazılar (kart etiketi)
         for ln in reading.lines:
             b = ln.box
             if b is None:
                 continue
+            raw = ln.text.strip()
             # "2D VIEW": menü temizliği baştaki "2D"yi simge sanıp atıyordu; sabit etiket önce ham yazıyla aranır
-            text = ln.text.strip() if map_label(ln.text) else menu.clean(ln.text)
+            text = raw if map_label(ln.text) else menu.clean(ln.text)
             k = normalize(text)
-            if not k or (card is not None and b.top >= card.box.top - 0.01 and b.bottom <= card.box.bottom + 0.01
-                         and b.left >= card.box.left - 0.01):
+            if not k:
+                continue
+            if card is not None and b.top >= card.box.top - 0.01 and b.bottom <= card.box.bottom + 0.01 \
+                    and b.left >= card.box.left - 0.01:
+                lab = harita.card_label(raw)
+                if lab:                               # kartın etiketi ("GOAL $1,400 / $5,000"): yalnız "GOAL" örtülür
+                    word, tr = lab
+                    share = 1.0 if len(word) >= len(raw) else min(1.0, len(word) / len(raw) * 1.15)
+                    fixed[len(msgs)] = tr
+                    msgs.append(telefon.Message(word, TextBox(b.left, b.top, b.left + (b.right - b.left) * share,
+                                                              b.bottom), b.bottom - b.top))
+                    kinds.append("kartetiket")
                 continue                              # kartın satırları aşağıda kart olarak örtülür
+            # Tuş ipucu ("△ OPEN BUCKME", kartın altında): tuş simgesi görünür kalır, yalnız yazısı Türkçe örtülür
+            tokens = raw.split()
+            lead_icon = len(tokens) > 1 and ButtonPrompts.is_icon(tokens[0])
+            action = " ".join(tokens[1:]) if lead_icon else raw
+            under_card = card is not None and 0 <= b.top - card.box.bottom < 0.12 \
+                and b.left < card.box.right and card.box.left - 0.05 < b.right
+            if b.left > 0.31 and not map_label(raw) and (lead_icon or under_card) and action == action.upper() \
+                    and letter_count(action) >= 3 and len(action.split()) <= 4:
+                h_ = b.bottom - b.top
+                left_ = b.left + min((b.right - b.left) * 0.45, h_ * 1.3) if lead_icon else b.left
+                msgs.append(telefon.Message(action, TextBox(left_, b.top, b.right, b.bottom), h_))
+                kinds.append("tus")
+                continue
             if map_label(text):
                 msgs.append(telefon.Message(text, b, b.bottom - b.top))
                 kinds.append("etiket")
@@ -523,15 +553,27 @@ class SceneWatcher:
                     title_tr = card.title
                 else:
                     title_tr = self._map_tr(card.title.title(), upper=True)
-            body_tr = self._map_tr(" ".join(card.sentences))     # açıklama tek parça: Türkçe cümle akıcı kalır
+            # Açıklama tek parça çevrilir (Türkçe cümle akıcı kalır); başında oyun simgesi olan cümle ("ⓘ Family
+            # Savings will earn interest") ayrı çevrilir ve simgesi görünür kalacak şekilde örtülür.
+            groups = self._card_groups(card)
+            futs = [self.tr_pool.submit(self._map_tr, " ".join(t)) for t, _b, _i in groups]
+            body_parts = []
+            for (t, gb, icon), f in zip(groups, futs):
+                try:
+                    body_parts.append((" ".join(t), gb, icon, f.result(timeout=25) or ""))
+                except Exception:  # noqa: BLE001
+                    body_parts.append((" ".join(t), gb, icon, ""))
+            body_tr = " ".join(p[3] for p in body_parts if p[3]) or None
         key = "|".join(normalize(m.text) for m in msgs) + "#" + (normalize(" ".join(card.sentences)) if card else "")
         if key == self.map_key and self.map_items:
             return
         futures = {}
         texts: list[str] = []
-        for m, kind in zip(msgs, kinds):
+        for idx, (m, kind) in enumerate(zip(msgs, kinds)):
             k = normalize(m.text)
-            if kind == "etiket":
+            if idx in fixed:
+                texts.append(fixed[idx])
+            elif kind == "etiket":
                 texts.append(map_label(m.text) or "")
             else:
                 cached = self.map_memory.get("satir:" + k)
@@ -539,8 +581,9 @@ class SceneWatcher:
                     texts.append(cached[0])
                 else:
                     texts.append("")
+                    upper = kind in ("baslik", "tus")
                     futures[len(texts) - 1] = (k, kind, self.tr_pool.submit(
-                        self._map_tr, m.text.title() if kind == "baslik" else m.text, kind == "baslik"))
+                        self._map_tr, m.text.title() if upper else m.text, upper))
         for i, (k, _kind, fut) in futures.items():
             try:
                 texts[i] = fut.result(timeout=25) or ""
@@ -549,22 +592,29 @@ class SceneWatcher:
             if texts[i]:
                 self.map_memory["satir:" + k] = [texts[i]]
         color = telefon.sampler(frame)
-        items = [it for it in (map_cover(m, t, color, kind == "etiket" and m.box.left > 0.6)
+        items = [it for it in (map_cover(m, t, color, (kind == "etiket" and m.box.left > 0.6) or kind == "tus")
                                for m, t, kind in zip(msgs, texts, kinds))
                  if it is not None]
         if card is not None and body_tr and card.body_box is not None:
+            card_items = []
             if title_tr and card.title_box is not None:
-                items.append(map_cover(telefon.Message(card.title, card.title_box,
-                                                       card.title_box.bottom - card.title_box.top), title_tr, color))
-            items.append(map_cover(telefon.Message(" ".join(card.sentences), card.body_box, card.line_height),
-                                   map_terms(body_tr), color))
-            items = [it for it in items if it is not None]
+                card_items.append(map_cover(telefon.Message(card.title, card.title_box,
+                                                            card.title_box.bottom - card.title_box.top), title_tr, color))
+            for src, gb, icon, tr in body_parts:
+                if not tr:
+                    continue
+                if icon:                              # simge (ⓘ) görünür kalsın: örtü yazının başından başlar
+                    gb = TextBox(gb.left + min((gb.right - gb.left) * 0.3, card.line_height * 1.35), gb.top,
+                                 gb.right, gb.bottom)
+                card_items.append(map_cover(telefon.Message(src, gb, card.line_height), map_terms(tr), color))
+            card_items = [it for it in card_items if it is not None]
+            items += card_items
             try:
                 fr = harita.frame(card.box, frame)            # Türkçe kartın dışına taşmasın
             except Exception:  # noqa: BLE001
                 fr = None
             if fr is not None:
-                for it in items[-2:]:
+                for it in card_items:
                     if it.box.left >= fr.left - 0.01 and it.box.right > fr.right - 0.003:
                         it.box = TextBox(it.box.left, it.box.top, max(it.box.left + 0.05, fr.right - 0.003), it.box.bottom)
         self.map_key = key
@@ -573,6 +623,22 @@ class SceneWatcher:
             log.info("harita: %d yazı yerinde Türkçe%s", len(items),
                      f" (kart: {card.title or card.sentences[0][:30]})" if card is not None and card.sentences else "")
         self._emit()
+
+    @staticmethod
+    def _card_groups(card) -> list[tuple[list[str], TextBox, bool]]:  # noqa: ANN001
+        """Kart cümleleri örtü gruplarına: simgeyle başlayan cümle tek başına, aradaki simgesiz cümleler birlikte."""
+        boxes = list(getattr(card, "sentence_boxes", []) or [])
+        leads = list(getattr(card, "icon_lead", []) or [])
+        if len(boxes) != len(card.sentences) or len(leads) != len(card.sentences):
+            return [(list(card.sentences), card.body_box, False)]
+        groups: list[tuple[list[str], TextBox, bool]] = []
+        for text, box, icon in zip(card.sentences, boxes, leads):
+            if icon or not groups or groups[-1][2]:
+                groups.append(([text], box.copy(), icon))
+            else:
+                groups[-1][0].append(text)
+                groups[-1] = (groups[-1][0], groups[-1][1].union(box), False)
+        return groups
 
     def _map_tr(self, text: str, upper: bool = False) -> str:
         if map_label(text):

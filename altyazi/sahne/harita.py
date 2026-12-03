@@ -28,6 +28,30 @@ class Found:
     # Yerinde örtmek için: başlığın ve cümle satırlarının kutuları (yoksa None).
     title_box: Optional[TextBox] = None
     body_box: Optional[TextBox] = None
+    # Her cümlenin kutusu ve başında oyun simgesi ("ⓘ Family Savings will earn interest") olup olmadığı: simgeli
+    # cümle ayrı örtülür, simge görünür kalır.
+    sentence_boxes: list = field(default_factory=list)
+    icon_lead: list = field(default_factory=list)
+
+
+# Kartın içindeki sabit etiketler ("GOAL  $1,400 / $5,000"): yapay zekâya sorulmaz.
+CARD_LABELS = {"goal": "HEDEF", "reward": "ÖDÜL", "payout": "KAZANÇ", "time": "SÜRE", "distance": "MESAFE",
+               "cost": "MALİYET", "price": "FİYAT", "progress": "İLERLEME", "status": "DURUM", "location": "KONUM",
+               "bonus": "BONUS", "objective": "HEDEF", "contact": "KİŞİ", "difficulty": "ZORLUK", "owned": "SAHİPSİN",
+               "completed": "TAMAMLANDI", "locked": "KİLİTLİ", "new": "YENİ", "available": "MÜSAİT",
+               "players": "OYUNCULAR", "earnings": "KAZANÇ", "balance": "BAKİYE", "income": "GELİR",
+               "best time": "EN İYİ SÜRE", "best score": "EN İYİ SKOR", "rank": "SIRA", "level": "SEVİYE"}
+_LABEL_HEAD = re.compile(r"^([A-Z][A-Z ]{1,14}?)(?=\s+[$\d]|\s*$)")
+
+
+def card_label(text: str) -> Optional[tuple[str, str]]:
+    """Kart etiketi ("GOAL $1,400 / $5,000" → ("GOAL", "HEDEF")): satırın başındaki büyük harfli sabit sözcük."""
+    m = _LABEL_HEAD.match(text.strip())
+    if not m:
+        return None
+    word = m.group(1).strip()
+    tr = CARD_LABELS.get(word.lower())
+    return (word, tr) if tr else None
 
 
 _MAP_KEYS = frozenset(["recenter", "2d view", "3d view", "add marker", "remove marker", "set destination",
@@ -141,12 +165,19 @@ def find(reading: Reading) -> Optional[Found]:
     # Bilgi simgesi ("ⓘ") harf okunur; simge kırıntıları ("4 ml", "△", "00") baştan atılır. Satır sonunda tireyle
     # bölünen kelime ("burned-" / "out the") birleşik kalır.
     texts = [_ICON_CRUMBS.sub("", " ".join(ln[0] for ln in s).replace("- ", "-")) for s in sentences]
+    icon_lead = [bool(_ICON_CRUMBS.match(s[0][0])) for s in sentences]
+    boxes = []
+    for s in sentences:
+        b = s[0][1].copy()
+        for ln in s[1:]:
+            b = b.union(ln[1])
+        boxes.append(b)
     heading = _TITLE_TAIL.sub("", title[0] if title is not None else "")
     body = first[1].copy()
     for ln in card[1:]:
         body = body.union(ln[1])
     return Found(heading, texts, box, heights[len(heights) // 2],
-                 title[1].copy() if title is not None else None, body)
+                 title[1].copy() if title is not None else None, body, boxes, icon_lead)
 
 
 def frame(box: TextBox, image) -> Optional[TextBox]:

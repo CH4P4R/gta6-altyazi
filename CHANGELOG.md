@@ -3,6 +3,13 @@
 Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyazi/releases) sayfasındadır. Eski bir
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
+## 0.9.12 · Harita kartının etiketleri, ⓘ satırı ve kartın altındaki tuş
+- **Kart etiketleri:** Haritadaki kartın "GOAL $1,400 / $5,000" gibi satırlarında yalnız etiket örtülüyor
+  ("HEDEF"); rakamlar oyunun kendi yazısıyla açıkta kalıyor. ÖDÜL, KAZANÇ, SÜRE gibi etiketler sözlükten geliyor.
+- **ⓘ simgeli satır:** Kartta başında oyunun simgesi olan cümle ("ⓘ Family Savings will earn interest") ayrı
+  çevriliyor ve örtü simgenin arkasından başlıyor; simge görünür kalıyor.
+- **Kartın altındaki tuş:** "△ OPEN BUCKME" gibi tuş ipuçları Türkçe ("BUCKME'Yİ AÇ"); tuş simgesi açıkta kalıyor.
+
 ## 0.9.11 · İpucu kutusundaki simgeler Türkçede, oyunun kartı gibi mesaj kartı
 - **İpucu kutusundaki simgeler Türkçede de yerinde:** GTA 6'nın ipucu kutusu yazının içine renkli simgeler koyuyor
   (silah dolabı, bagaj, dayanıklılık, odak…). Bu simgeler artık görüntüden kesilip Türkçede bağlı oldukları sözcüğün
