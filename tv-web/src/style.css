@@ -356,3 +356,11 @@ body.font-plain #subtitle-prev2-text {
   font-size: 26px; font-weight: 800; letter-spacing: 0.5px; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }
 #watermark img { width: 44px; height: 44px; border-radius: 11px; vertical-align: middle; margin-right: 10px; }
 #watermark.hidden { display: none; }
+
+/* Metnin içindeki oyun simgeleri (ipucu kutusundaki silah dolabı, bagaj; mesaj kartında gönderenin resmi). */
+img.ico { height: 1.05em; width: auto; vertical-align: -0.2em; margin: 0 0.1em; }
+#screen .item .head { font-weight: 700; margin-bottom: 0.12em; }
+#screen .item .head img.ico { height: 1.5em; vertical-align: -0.42em; border-radius: 3px; margin: 0 0.3em 0 0; }
+#screen .item.bubble.headed { padding: 6px 12px; line-height: 1.22; }
+/* Oyunun kutusunun renginde (ipucu kutusu): köşeleri oyunun kutusu gibi az yuvarlak. */
+#regions .region.boxed { border-radius: 3px; }

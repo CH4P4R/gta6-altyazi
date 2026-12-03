@@ -265,3 +265,55 @@ test('yazı tipi Aksiyon ve konuşana göre renk', { skip: skip() }, async () =>
     assert.deepEqual(tv.errors, []);
   } finally { await tv.close(); }
 });
+
+// Simgeler: U+E000+i karakteri icons[i] resmidir. 1x1 PNG.
+const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+test('ipucu kutusu: simgeler Türkçede yerinde, kutu oyunun renginde', { skip: skip() }, async () => {
+  const tv = await openTv(browser, { width: W, height: H });
+  try {
+    await tv.send('region', { id: 'yardim', text: 'silah dolabından  ve aracının bagajından  yönet',
+                              icons: [PNG, PNG], fill: '#1e2030', box: { left: 0.05, top: 0.3, right: 0.4, bottom: 0.4 }, line: 0.03 });
+    const r = await tv.page.evaluate(() => {
+      const el = document.querySelector('#regions .region');
+      return { cls: el.className, text: el.textContent, imgs: el.querySelectorAll('img.ico').length,
+               bg: getComputedStyle(el).backgroundColor, first: el.childNodes[0].textContent };
+    });
+    assert.equal(r.cls, 'region boxed');
+    assert.equal(r.imgs, 2);
+    assert.equal(r.text, 'silah dolabından  ve aracının bagajından  yönet');
+    assert.equal(r.bg, 'rgba(30, 32, 48, 0.97)');
+    // Simgesiz ve rengi olmayan alan eskisi gibi
+    await tv.send('region', { id: 'bildirim', text: 'Yeni görev', box: { left: 0.7, top: 0.1, right: 0.95, bottom: 0.14 }, line: 0.03 });
+    const plain = await tv.page.evaluate(() => {
+      const el = document.querySelectorAll('#regions .region')[1];
+      return { cls: el.className, imgs: el.querySelectorAll('img').length, text: el.textContent };
+    });
+    assert.deepEqual(plain, { cls: 'region', imgs: 0, text: 'Yeni görev' });
+    // Simge karakteri resmi yoksa çizilmez (kutu bozulmaz)
+    await tv.send('region', { id: 'yardim', text: 'odak  tükenir', icons: [PNG], box: { left: 0.05, top: 0.3, right: 0.4, bottom: 0.4 }, line: 0.03 });
+    const miss = await tv.page.evaluate(() => document.querySelector('#regions .region').querySelectorAll('img').length);
+    assert.equal(miss, 0);
+    assert.deepEqual(tv.errors, []);
+  } finally { await tv.close(); }
+});
+
+test('mesaj kartı kopyası: kişi resmi ve kalın ad başlıkta, mesaj altında', { skip: skip() }, async () => {
+  const tv = await openTv(browser, { width: W, height: H });
+  try {
+    await tv.send('screen', { duration: 10000, overlay: true, items: [item(' Cal\nKötü haber. Ganado yangında hurdaya döndü.', 0.1, 0.5, 0.45, 0.62,
+      { fill: '#e6e6e9', ink: '#1c1c1e', alpha: 0.95, side: true, head: true, icons: [PNG] })] });
+    const r = await tv.page.evaluate(() => {
+      const el = document.querySelector('#screen .item');
+      const head = el.querySelector('.head');
+      return { cls: el.className, head: head && head.textContent, weight: head && getComputedStyle(head).fontWeight,
+               headImgs: head ? head.querySelectorAll('img.ico').length : -1, body: el.querySelector('.body').textContent };
+    });
+    assert.equal(r.cls, 'item bubble headed side');
+    assert.equal(r.head, ' Cal');
+    assert.equal(r.weight, '700');
+    assert.equal(r.headImgs, 1);
+    assert.equal(r.body, 'Kötü haber. Ganado yangında hurdaya döndü.');
+    assert.deepEqual(tv.errors, []);
+  } finally { await tv.close(); }
+});

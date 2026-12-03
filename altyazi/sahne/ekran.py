@@ -52,6 +52,10 @@ class ScreenItem:
     # Birden çok parça: TV satır satır, sola yaslı gösterir. Swift'te `translation` "\n" içeriyorsa kendiliğinden
     # doğrudur; burada ayrıca elle de açılabilir.
     paragraphs: bool = False
+    # Metnin içindeki resimler (sahne/simge.py): U+E000+i karakteri icons[i] (PNG data URL) yerine çizilir.
+    icons: Optional[list] = None
+    # İlk satır başlık (mesaj kartında gönderenin resmi ve adı): kalın çizilir.
+    head: bool = False
 
     @property
     def has_paragraphs(self) -> bool:
@@ -80,4 +84,8 @@ class ScreenItem:
             json["backdrop"] = True
         if self.card:
             json["card"] = True
+        if self.icons:
+            json["icons"] = list(self.icons)
+        if self.head:
+            json["head"] = True
         return json

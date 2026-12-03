@@ -165,6 +165,14 @@ def test_tv_protocol_events():
     assert name == "region" and data["id"] == "yardim"
     srv.clear("yardim")
     assert read_event() == ("region", {"id": "yardim", "text": ""})
+    # ipucu kutusunun simgeleri ve oyunun kutusunun rengi TV'ye gider
+    srv.show(DisplayItem(zone="yardim", text="silah dolabından yönet", rich="silah dolabından \ue000 yönet",
+                         icons=("data:image/png;base64,AA==",), fill="#1e2030", seq=11, **base))
+    name, data = read_event()
+    assert name == "region" and data["text"] == "silah dolabından \ue000 yönet"
+    assert data["icons"] == ["data:image/png;base64,AA=="] and data["fill"] == "#1e2030"
+    srv.clear("yardim")
+    read_event()
     srv.show(DisplayItem(zone="altyazi.2", text="Arabaya git.", seq=8, **base))
     name, data = read_event()
     assert name == "region" and data["main"] is True        # ayrılan paragraf TV'de altyazı boyunda

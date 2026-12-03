@@ -18,6 +18,7 @@ import numpy as np
 
 from .config import BolgeCfg, Config
 from .detector import ZoneDetector, zone_rect
+from .sahne import simge
 from .translate import Result, TranslationEngine
 
 log = logging.getLogger(__name__)
@@ -41,6 +42,13 @@ class DisplayItem:
     ocr_ms: float = 0.0
     mt_ms: float = 0.0
     seq: int = 0
+    # Yazının içindeki oyun simgeleri (ipucu kutusu): `refs` İngilizcedeki simgeler (sahne.simge.IconRef); çeviri gelince
+    # `rich` simge karakterli Türkçe, `icons` resimleri (data URL). `text` her zaman simgesiz düz Türkçedir.
+    refs: tuple = ()
+    rich: str = ""
+    icons: tuple = ()
+    # Yazının durduğu oyun kutusunun rengi ("#1e2030"): Türkçe aynı renk kutuda çizilir.
+    fill: str | None = None
 
 
 class Sink(Protocol):
@@ -659,6 +667,19 @@ class Pipeline:
             ocr_ms = (time.perf_counter() - t_ocr) * 1000
             texts = [_ocr_clean(r.text) if (r.score >= zcfg.min_skor and r.text) else "" for r in results]
             rows = [(clean_ocr(tx), b) for tx, b in rows_of([ln.box for ln in ev.lines], texts)]
+            # İpucu kutusundaki renkli simgeler: çöp okumaları atılır, Türkçede yerlerine konmak üzere saklanır
+            row_icons: dict = {}
+            boxed = zcfg.tur == "arayuz" and getattr(self.cfg.ceviri, "simgeler", True)
+            if boxed:
+                try:
+                    found = simge.find(frame[y0:y1, x0:x1], rows, ev.line_height)
+                except Exception:  # noqa: BLE001
+                    log.debug("simge aranamadı", exc_info=True)
+                    found = {}
+                for i, icons in found.items():
+                    clean, refs = simge.attach(rows[i][0], rows[i][1], icons)
+                    rows[i] = (clean, rows[i][1])
+                    row_icons[rows[i][1]] = (clean, refs)
             names = set(self.cfg.ceviri.sozluk)
             # Tuş simgesi okunamamış ipuçları: Claude varsa satırın resmi okunup simgeyle çevrilir, yoksa atlanır
             vision = getattr(self.engine, "can_read_images", False)
@@ -694,6 +715,15 @@ class Pipeline:
                     self._seq += 1
                     seq = self._seq
                     self._current[key] = (seq, text, 0)
+                refs: tuple = ()
+                fill = None
+                if boxed:
+                    inside = [v for rb, v in row_icons.items() if by0 <= (rb[1] + rb[3]) / 2 <= by1]
+                    refs = tuple(simge.block_refs(text, inside)) if inside else ()
+                    try:
+                        fill = simge.box_fill(frame[y0:y1, x0:x1], (bx0, by0, bx1, by1), ev.line_height)
+                    except Exception:  # noqa: BLE001
+                        fill = None
                 base = DisplayItem(
                     zone=key,
                     rect=((x0 + bx0) / w, (y0 + by0) / h, (x0 + bx1) / w, (y0 + by1) / h),
@@ -701,6 +731,7 @@ class Pipeline:
                     line_h=ev.line_height / h,
                     english=text, text="", align=zcfg.hizalama, anchor=zcfg.capa,
                     box_opacity=zcfg.kutu_opaklik, font_scale=zcfg.yazi_olcek, ocr_ms=ocr_ms, seq=seq,
+                    refs=refs, fill=fill,
                 )
                 cb = (lambda r, b=base, t0=t: self._on_translation(b, t0, r))
                 if prompts and any(p in text for p in prompts):
@@ -751,7 +782,12 @@ class Pipeline:
         if not getattr(self.cfg.ceviri, "konusan_goster", True):
             from .kalite import konusan
             text = konusan.present(text, base.english, False)     # "LUCIA: Gitmeliyiz." → "Gitmeliyiz."
-        item = replace(base, text=text, source=r.source, quality=r.quality, mt_ms=r.ms,
+        text = simge.strip(text)
+        rich, icons = "", ()
+        if base.refs and text:
+            rich, urls = simge.place(text, list(base.refs), getattr(self.engine, "lookup", None))
+            icons = tuple(urls)
+        item = replace(base, text=text, rich=rich, icons=icons, source=r.source, quality=r.quality, mt_ms=r.ms,
                        latency_ms=(time.perf_counter() - t_frame) * 1000)
         log.info("[%s] %4.0f ms (OCR %.0f, %s %.0f) %s → %s", item.zone, item.latency_ms, item.ocr_ms,
                  item.source, item.mt_ms, item.english, item.text)

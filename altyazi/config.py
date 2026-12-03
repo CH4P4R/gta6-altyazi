@@ -106,6 +106,7 @@ class CeviriCfg:
     # (telefonun yanında ayrı panelde)
     telefon_yeri: str = "yan"
     harita_yeri: str = "ust"      # ust: haritanın yazıları yerinde Türkçe (liste, kart, tuşlar) | alt: yalnız kart, altında
+    simgeler: bool = True         # ipucu kutusundaki oyun simgeleri (silah dolabı, bagaj…) Türkçede de yerinde dursun
     konusan_goster: bool = True     # konuşanın adı çevirinin başında kalsın ("LUCIA: Gitmeliyiz."); ad çevrilmez
     oyun_sor: bool = True           # oyun paketle tanınmazsa iki dakika sonra "Hangi oyunu oynuyorsun?" diye sor
     paket_kullan: bool = True       # hazır oyun paketlerinde olan satır çevirmene gitmeden gelsin

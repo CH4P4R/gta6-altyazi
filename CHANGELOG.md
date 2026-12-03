@@ -4,6 +4,15 @@ Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyaz
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
 ## Sıradaki sürüm
+- **İpucu kutusundaki simgeler Türkçede de yerinde:** GTA 6'nın ipucu kutusu yazının içine renkli simgeler koyuyor
+  (silah dolabı, bagaj, dayanıklılık, odak…). Bu simgeler artık görüntüden kesilip Türkçede bağlı oldukları sözcüğün
+  hemen arkasına konuyor ("silah dolabından [simge] ve aracının bagajından [simge] yönet"). Simgenin yerinde okunan
+  çöp harfler ("trunk R", "locker 27") İngilizceden atıldığı için hazır paketten daha çok satır bulunuyor.
+- **İpucu kutusu oyunun kutusu gibi:** Türkçe, oyunun kutusunun kendi renginde (lacivert) ve köşeleriyle çiziliyor;
+  siyah altyazı kutusu gibi durmuyor.
+- **Mesaj kartı (telefona gelen mesaj) oyunun kartının kopyası:** Türkçe artık kartın üstünde sade yazı olarak değil,
+  oyunun kartıyla aynı renkte bir kart olarak çıkıyor: solda gönderenin resmi, kalın adı, altında mesajın Türkçesi.
+- TV uygulaması 0.6.1 (simgeler ve kart için); program TV'yi bir sonraki bağlanışta kendiliğinden günceller.
 - **Paket aynası:** CouchSubs'ın paket sunucusu 2 Aralık'tan beri aynamıza erişim vermiyor (HTTP 403). Bunu
   "otomatik kopyalanmak istemiyoruz" diye kabul edip onların sunucusuna istek göndermeyi bıraktık. GTA 6 paketi
   GameTranslator'ın paketinden geliyor ve oyunun satırlarının yine %99'unu kapsıyor. Bir kaynak geçici olarak yanıt

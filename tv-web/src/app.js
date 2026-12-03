@@ -7,7 +7,7 @@
   'use strict';
 
   // TV uygulamasının sürümü: appinfo.json, tv-tizen/config.xml ve tv-android/app/build.gradle ile aynı tutulur.
-  var APP_VERSION = '0.6.0';
+  var APP_VERSION = '0.6.1';
   var t = window.t;
   var config = window.COUCHSUBS_CONFIG || {};
   var platform = window.COUCHSUBS_PLATFORM;
@@ -415,6 +415,57 @@
 
   // Ekran öğelerinin yeni alanları (plain, italic, fill/ink, angle, alpha, side, backdrop, card) ve 'overlay' bayrağı
   // Nino Game Translator'dan (CouchSubs çatalı, AGPL-3.0) alındı. Bu alanları taşımayan öğeler eskisi gibi çizilir.
+  // Metnin içindeki oyun simgeleri (ipucu kutusundaki silah dolabı, bagaj; mesaj kartında gönderenin resmi):
+  // U+E000+i karakteri icons[i] resmidir (PNG data URL). Simgesiz metin eskisi gibi düz yazılır.
+  var ICON_FIRST = 0xE000;
+  var ICON_COUNT = 32;
+
+  function setRich(el, text, icons) {
+    text = String(text == null ? '' : text);
+    if (!icons || !icons.length || !/[\ue000-\ue01f]/.test(text)) {
+      el.textContent = text;
+      return;
+    }
+    el.textContent = '';
+    var buf = '';
+    for (var i = 0; i < text.length; i++) {
+      var code = text.charCodeAt(i) - ICON_FIRST;
+      if (code >= 0 && code < ICON_COUNT) {
+        if (buf) { el.appendChild(document.createTextNode(buf)); buf = ''; }
+        var url = icons[code];
+        if (typeof url === 'string' && url.indexOf('data:image/') === 0) {
+          var img = document.createElement('img');
+          img.className = 'ico';
+          img.alt = '';
+          img.src = url;
+          el.appendChild(img);
+        }
+      } else {
+        buf += text.charAt(i);
+      }
+    }
+    if (buf) el.appendChild(document.createTextNode(buf));
+  }
+
+  // head: ilk satır başlıktır (mesaj kartında gönderenin resmi ve adı), kalın ve ayrı satırda.
+  function setItemText(el, item) {
+    var text = String(item.text || '');
+    var cut = text.indexOf('\n');
+    if (item.head === true && cut > 0) {
+      el.textContent = '';
+      var head = document.createElement('div');
+      head.className = 'head';
+      setRich(head, text.substring(0, cut), item.icons);
+      var body = document.createElement('div');
+      body.className = 'body';
+      setRich(body, text.substring(cut + 1), item.icons);
+      el.appendChild(head);
+      el.appendChild(body);
+      return;
+    }
+    setRich(el, text, item.icons);
+  }
+
   function hexColor(value) {
     return typeof value === 'string' && HEX_COLOR.test(value) ? value : null;
   }
@@ -459,7 +510,7 @@
       // Harita kartının Türkçesi, oyunun kartı gibi (style.css .item.card).
       if (item.card === true) el.className += ' card';
       if (item.italic === true) el.className += ' italic';
-      el.textContent = item.text;
+      setItemText(el, item);
       var left = Math.max(0, box.left - SCREEN_PAD);
       var top = Math.max(0, box.top - SCREEN_PAD);
       var boxHeight = (box.bottom - box.top + 2 * SCREEN_PAD) * height;
@@ -524,7 +575,8 @@
     var el = document.createElement('div');
     el.className = 'item bubble';
     el.setAttribute('data-text', item.text);
-    el.textContent = item.text;
+    setItemText(el, item);
+    if (item.head === true) el.className += ' headed';
     el.style.background = typeof item.alpha === 'number' && item.alpha >= 0 && item.alpha < 1 ? rgba(fill, item.alpha) : fill;
     if (item.side === true) {
       el.className += ' side';
@@ -613,7 +665,7 @@
     $('regions').className = '';
     var width = window.innerWidth || 1920;
     var height = window.innerHeight || 1080;
-    el.textContent = data.text;
+    setRich(el, data.text, data.icons);
     el.style.left = el.style.right = el.style.top = el.style.bottom = '';
     if ((box.left + box.right) / 2 > 0.5) {
       el.style.right = (Math.max(0, 1 - box.right - REGION_PAD) * 100) + '%';
@@ -638,10 +690,12 @@
       el.style.background = textBackground;
       return;
     }
-    el.className = 'region';
+    var fill = hexColor(data.fill);
+    el.className = fill ? 'region boxed' : 'region';
     // GTA6 Altyazı: kutu İngilizce yazının tamamını örtsün (çok satırlı yardım/bildirim/telefon yazısı alttan görünmesin)
     el.style.minHeight = Math.round((box.bottom - box.top + 2 * REGION_PAD) * height) + 'px';
-    el.style.background = textBackground;
+    // Oyunun kutusunun rengi geldiyse (ipucu kutusu) Türkçe aynı renkte kutuda: oyunun kendi kutusu gibi durur.
+    el.style.background = fill ? rgba(fill, 0.97) : textBackground;
     el.style.fontSize = Math.max(REGION_MIN_FONT, Math.min(REGION_MAX_FONT, Math.round(line * 0.9))) + 'px';
   }
 

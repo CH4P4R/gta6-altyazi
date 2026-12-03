@@ -46,11 +46,80 @@ class QtSink:
         self.bridge.cleared.emit(zone)
 
 
-def _wrap(text: str, fm: QFontMetricsF, max_w: float) -> list[str]:
+# ---------------------------------------------------------------------------- yazının içindeki simgeler
+# Metindeki U+E000+i karakteri `icons[i]` resmidir (sahne/simge.py): ölçerken resmin genişliği sayılır, çizerken resim.
+_ICON_CACHE: dict[str, QImage] = {}
+
+
+def _icon_image(url: str) -> QImage:
+    img = _ICON_CACHE.get(url)
+    if img is None:
+        import base64
+        try:
+            img = QImage.fromData(base64.b64decode(url.split(",", 1)[1]), "PNG")
+        except Exception:  # noqa: BLE001
+            img = QImage()
+        if len(_ICON_CACHE) > 256:
+            _ICON_CACHE.clear()
+        _ICON_CACHE[url] = img
+    return img
+
+
+def _icon_of(ch: str, icons) -> QImage | None:  # noqa: ANN001
+    i = ord(ch) - 0xE000
+    if 0 <= i < 32 and icons and i < len(icons):
+        img = _icon_image(icons[i])
+        return None if img.isNull() else img
+    return None
+
+
+def _is_icon(ch: str) -> bool:
+    return 0xE000 <= ord(ch) < 0xE020
+
+
+def _advance(fm: QFontMetricsF, s: str, icons=()) -> float:  # noqa: ANN001
+    if not any(_is_icon(c) for c in s):
+        return fm.horizontalAdvance(s)
+    w, plain = 0.0, []
+    for c in s:
+        if _is_icon(c):
+            img = _icon_of(c, icons)
+            w += fm.height() * (img.width() / max(1, img.height()) if img is not None else 0.0)
+        else:
+            plain.append(c)
+    return w + fm.horizontalAdvance("".join(plain))
+
+
+def _rich_path(p: QPainter, x: float, y: float, s: str, font: QFont, fm: QFontMetricsF, icons,  # noqa: ANN001
+               outline: QPen | None, color: QColor) -> None:
+    """Satırı yazar; simge karakterlerinin yerine resmi (yazı boyunda) çizer. `y`: taban çizgisi."""
+    seg = ""
+    for c in s + "\0":
+        if c == "\0" or _is_icon(c):
+            if seg:
+                path = QPainterPath()
+                path.addText(QPointF(x, y), font, seg)
+                if outline is not None:
+                    p.strokePath(path, outline)
+                p.fillPath(path, color)
+                x += fm.horizontalAdvance(seg)
+                seg = ""
+            if c != "\0":
+                img = _icon_of(c, icons)
+                if img is not None:
+                    h = fm.height()
+                    w = h * img.width() / max(1, img.height())
+                    p.drawImage(QRectF(x, y - fm.ascent(), w, h), img)
+                    x += w
+        else:
+            seg += c
+
+
+def _wrap(text: str, fm: QFontMetricsF, max_w: float, icons=()) -> list[str]:  # noqa: ANN001
     lines, cur = [], ""
     for word in text.split():
         trial = f"{cur} {word}".strip()
-        if cur and fm.horizontalAdvance(trial) > max_w:
+        if cur and _advance(fm, trial, icons) > max_w:
             lines.append(cur)
             cur = word
         else:
@@ -99,9 +168,10 @@ class Painter:
             max_w = max(R.width(), zone_w * 0.96)
         else:                    # sol/sağ üst kutular: orijinal kutu genişliğinde kır
             max_w = min(zone_w, max(R.width() * 1.15, line_px * 12))
-        lines = _wrap(it.text, fm, max_w - 2 * pad)
+        icons = it.icons if it.rich else ()
+        lines = _wrap(it.rich or it.text, fm, max_w - 2 * pad, icons)
         spacing = fm.height() * 1.05
-        tw = max(fm.horizontalAdvance(s) for s in lines) + 2 * pad
+        tw = max(_advance(fm, s, icons) for s in lines) + 2 * pad
         th = spacing * len(lines) + 2 * pad - (spacing - fm.height())
 
         if it.align == "sol":
@@ -118,24 +188,26 @@ class Painter:
         cover = text_box.united(R.adjusted(-pad, -pad, pad, pad))   # İngilizce tamamen kapansın
 
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(0, 0, 0, it.box_opacity))
-        p.drawRoundedRect(cover, pad * 0.8, pad * 0.8)
+        if it.fill:                               # oyunun kutusunun renginde (ipucu kutusu)
+            box = QColor(it.fill)
+            box.setAlpha(max(it.box_opacity, 235))
+            p.setBrush(box)
+        else:
+            p.setBrush(QColor(0, 0, 0, it.box_opacity))
+        p.drawRoundedRect(cover, pad * (0.25 if it.fill else 0.8), pad * (0.25 if it.fill else 0.8))
 
         outline = QPen(QColor(0, 0, 0, 255), max(2.0, line_px * 0.10))
         outline.setJoinStyle(Qt.RoundJoin)
         y = text_box.top() + pad + fm.ascent()
         for s in lines:
-            w = fm.horizontalAdvance(s)
+            w = _advance(fm, s, icons)
             if it.align == "sol":
                 x = text_box.left() + pad
             elif it.align == "sag":
                 x = text_box.right() - pad - w
             else:
                 x = text_box.center().x() - w / 2
-            path = QPainterPath()
-            path.addText(QPointF(x, y), font, s)
-            p.strokePath(path, outline)
-            p.fillPath(path, QColor(255, 255, 255))
+            _rich_path(p, x, y, s, font, fm, icons, None if it.fill else outline, QColor(255, 255, 255))
             y += spacing
 
     def _overlay_item(self, p: QPainter, A: QRectF, ov: dict) -> None:
@@ -152,7 +224,7 @@ class Painter:
             p.rotate(angle)
             p.translate(-R.center())
         alpha = float(ov.get("alpha") if ov.get("alpha") is not None else 1.0)
-        radius = R.height() * (0.25 if ov.get("side") else 0.12)
+        radius = min(R.height() * (0.25 if ov.get("side") else 0.12), max(6.0, A.height() * 0.012))
         if ov.get("backdrop"):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(12, 12, 16, int(150 * alpha)))
@@ -177,29 +249,29 @@ class Painter:
             else:
                 p.setBrush(QColor(0, 0, 0, int(200 * (alpha if ov.get("alpha") is not None else 1.0))))
             p.drawRoundedRect(R, radius, radius)
-        lines = []
-        for para in str(ov.get("text") or "").split("\n"):
-            lines += _wrap(para, fm, R.width() - 2 * pad)
+        icons = ov.get("icons") or ()
+        head = bool(ov.get("head"))                # ilk satır başlık (mesaj kartında gönderenin resmi ve adı): kalın
+        bold = QFont(font)
+        bold.setWeight(QFont.Bold)
+        fm_bold = QFontMetricsF(bold)
         card = bool(ov.get("card"))
         if card:                                   # kart: solda vurgu çizgisi, başlık renkli (Nino'nun kartı gibi)
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(255, 79, 163))
             p.drawRect(QRectF(R.left(), R.top() + pad * 0.6, max(3.0, line_px * 0.12), R.height() - pad * 1.2))
             pad *= 1.6
-            lines = []
-            for para in str(ov.get("text") or "").split("\n"):
-                lines += _wrap(para, fm, R.width() - 2 * pad)
+        lines: list[tuple[str, bool]] = []
+        for n, para in enumerate(str(ov.get("text") or "").split("\n")):
+            is_head = head and n == 0
+            lines += [(t, is_head) for t in _wrap(para, fm_bold if is_head else fm, R.width() - 2 * pad, icons)]
         y = R.top() + pad * (0.6 if card else 1) + fm.ascent()
         color = QColor(ink) if ink else QColor(255, 255, 255)
         shadow = QPen(QColor(0, 0, 0, 230), max(2.0, line_px * 0.12))
         shadow.setJoinStyle(Qt.RoundJoin)
-        for i, s in enumerate(lines):
-            path = QPainterPath()
-            path.addText(QPointF(R.left() + pad, y), font, s)
-            if plain or not fill:
-                p.strokePath(path, shadow)
-            p.fillPath(path, QColor(255, 120, 180) if card and i == 0 else color)
-            y += fm.height() * 1.05
+        for i, (s, is_head) in enumerate(lines):
+            _rich_path(p, R.left() + pad, y, s, bold if is_head else font, fm_bold if is_head else fm, icons,
+                       shadow if (plain or not fill) else None, QColor(255, 120, 180) if card and i == 0 else color)
+            y += fm.height() * (1.12 if is_head else 1.05)
         p.restore()
 
     def _hud(self, p: QPainter, A: QRectF) -> None:

@@ -69,14 +69,24 @@ function style(){fetch('/obs/stil',{cache:'no-store'}).then(function(r){return r
  const before=JSON.stringify(ST);ST=Object.assign(ST,s);if(JSON.stringify(ST)!==before)draw()}).catch(function(){})}
 function size(){const r=devicePixelRatio||1;cv.width=innerWidth*r;cv.height=innerHeight*r;
  cv.style.width=innerWidth+'px';cv.style.height=innerHeight+'px';ctx.setTransform(r,0,0,r,0,0);draw()}
-function wrap(t,maxW){const out=[];let cur='';for(const w of t.trim().split(/\\s+/)){const tr=cur?cur+' '+w:w;
- if(cur&&ctx.measureText(tr).width>maxW){out.push(cur);cur=w}else cur=tr}if(cur)out.push(cur);return out.length?out:['']}
+// Metnin içindeki oyun simgeleri: U+E000+i karakteri icons[i] resmidir (ipucu kutusu, mesaj kartındaki kişi resmi).
+const IMG={};function ico(u){if(typeof u!=='string'||u.indexOf('data:image/')!==0)return false;let i=IMG[u];
+ if(!i){i=new Image();i.onload=draw;i.src=u;IMG[u]=i}return i}
+function icoAt(c,ic){const n=c.charCodeAt(0)-57344;return n>=0&&n<32?(ic&&ic[n]?ico(ic[n]):false):null}
+function icoW(im,h){return im&&im.naturalHeight?h*im.naturalWidth/im.naturalHeight:(im?h:0)}
+function mw(s,ic,h){let w=0,t='';for(const c of s){const im=icoAt(c,ic);if(im===null)t+=c;else w+=icoW(im,h)}
+ return w+ctx.measureText(t).width}
+function ft(s,x,y,ic,h,top,stroke){let t='';const out=()=>{if(t){if(stroke)ctx.strokeText(t,x,y);ctx.fillText(t,x,y);
+  x+=ctx.measureText(t).width;t=''}};for(const c of s){const im=icoAt(c,ic);if(im===null){t+=c;continue}out();
+  if(im){const w=icoW(im,h);if(im.complete&&im.naturalHeight)ctx.drawImage(im,x,top,w,h);x+=w}}out()}
+function wrap(t,maxW,ic,h){const out=[];let cur='';for(const w of t.trim().split(/\\s+/)){const tr=cur?cur+' '+w:w;
+ if(cur&&mw(tr,ic,h||20)>maxW){out.push(cur);cur=w}else cur=tr}if(cur)out.push(cur);return out.length?out:['']}
 function rrect(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);
  ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();ctx.fill()}
-function paintText(lines,x0,y0,tw,sp,asc,pad,align){ctx.lineJoin='round';
- ctx.fillStyle=OBS?ST.renk:'#fff';let y=y0+pad+asc;for(const s of lines){const w=ctx.measureText(s).width;
-  const x=align==='sol'?x0+pad:align==='sag'?x0+tw-pad-w:x0+tw/2-w/2;if(!OBS||ST.kontur)ctx.strokeText(s,x,y);
-  ctx.fillText(s,x,y);y+=sp}}
+function paintText(lines,x0,y0,tw,sp,asc,pad,align,ic,fh,boxed){ctx.lineJoin='round';
+ ctx.fillStyle=OBS?ST.renk:'#fff';let y=y0+pad+asc;for(const s of lines){const w=mw(s,ic,fh||asc);
+  const x=align==='sol'?x0+pad:align==='sag'?x0+tw-pad-w:x0+tw/2-w/2;
+  ft(s,x,y,ic,fh||asc,y-asc,!boxed&&(!OBS||ST.kontur));y+=sp}}
 function boxAlpha(it){return OBS&&ST.kutu>=0?ST.kutu/100:(it.box_opacity??255)/255}
 function strip(list,W,H){// OBS "altyazı şeridi": konumdan bağımsız, ekranın altında (ya da üstünde) ortada
  const line=Math.max(14,0.042*H*(ST.boyut/100)),pad=line*0.32;ctx.font=fontPx(Math.round(line*0.92));
@@ -86,32 +96,38 @@ function strip(list,W,H){// OBS "altyazı şeridi": konumdan bağımsız, ekran�
  const bx=W/2-tw/2,gap=H*(ST.bosluk/100),by=ST.konum==='ust'?gap:H-gap-th;
  ctx.fillStyle='rgba(0,0,0,'+boxAlpha(list[0])+')';rrect(bx,by,tw,th,pad*0.8);
  ctx.lineWidth=Math.max(2,line*0.10);ctx.strokeStyle='#000';paintText(lines,bx,by,tw,sp,asc,pad,'orta')}
-function item(it,W,H){const [x0,y0,x1,y1]=it.rect,z=it.zone_rect||it.rect;
+function item(it,W,H){const [x0,y0,x1,y1]=it.rect,z=it.zone_rect||it.rect,ic=it.rich&&it.icons?it.icons:null,
+ txt=ic?it.rich:it.text,fill=/^#[0-9a-f]{6}$/i.test(it.fill||'')?it.fill:null;
  const R={l:x0*W,t:y0*H,r:x1*W,b:y1*H};R.w=R.r-R.l;R.h=R.b-R.t;
  const zoneW=(z[2]-z[0])*W,line=Math.max(14,(it.line_h||0.035)*H*(OBS?ST.boyut/100:1)),pad=line*0.28;
  ctx.font=fontPx(Math.round(line*0.92*(it.font_scale||1)));
  const maxW=it.align==='orta'?Math.max(R.w,zoneW*0.96):Math.min(zoneW,Math.max(R.w*1.15,line*12));
- const lines=wrap(it.text,maxW-2*pad),m=ctx.measureText('Ğg'),asc=m.actualBoundingBoxAscent,fh=asc+m.actualBoundingBoxDescent;
- const sp=fh*1.15,tw=Math.max(...lines.map(s=>ctx.measureText(s).width))+2*pad,th=sp*lines.length+2*pad-(sp-fh);
+ const m=ctx.measureText('Ğg'),asc=m.actualBoundingBoxAscent,fh=asc+m.actualBoundingBoxDescent,lines=wrap(txt,maxW-2*pad,ic,fh);
+ const sp=fh*1.15,tw=Math.max(...lines.map(s=>mw(s,ic,fh)))+2*pad,th=sp*lines.length+2*pad-(sp-fh);
  const bx=it.align==='sol'?R.l-pad:it.align==='sag'?R.r+pad-tw:(R.l+R.r)/2-tw/2;
  const by=th<=R.h+2*pad?(R.t+R.b)/2-th/2:(it.anchor==='alt'?R.b+pad-th:R.t-pad);
  const cl=Math.min(bx,R.l-pad),ct=Math.min(by,R.t-pad),cr=Math.max(bx+tw,R.r+pad),cb=Math.max(by+th,R.b+pad);
- ctx.fillStyle='rgba(0,0,0,'+boxAlpha(it)+')';rrect(cl,ct,cr-cl,cb-ct,pad*0.8);
- ctx.lineWidth=Math.max(2,line*0.10);ctx.strokeStyle='#000';paintText(lines,bx,by,tw,sp,asc,pad,it.align)}
+ ctx.fillStyle=fill?hexa(fill,Math.max(0.92,boxAlpha(it))):'rgba(0,0,0,'+boxAlpha(it)+')';rrect(cl,ct,cr-cl,cb-ct,pad*(fill?0.25:0.8));
+ ctx.lineWidth=Math.max(2,line*0.10);ctx.strokeStyle='#000';paintText(lines,bx,by,tw,sp,asc,pad,it.align,ic,fh,!!fill)}
 // Ekran yazıları (telefon paneli, harita, mesaj kartı): TV'deki gibi kendi kutusunda, verilen renklerle.
 let ovs=[];
 function hexa(h,a){const n=parseInt(h.slice(1),16);return 'rgba('+(n>>16&255)+','+(n>>8&255)+','+(n&255)+','+a+')'}
+function bold(px){return fontPx(px).replace('600 ','700 ')}
 function overlay(ov,W,H){const b=ov.box||{},x=(b.left||0)*W,y=(b.top||0)*H,w=((b.right||0)-(b.left||0))*W,
  h=((b.bottom||0)-(b.top||0))*H;if(w<4||h<4)return;ctx.save();
  if(ov.angle){ctx.translate(x+w/2,y+h/2);ctx.rotate(ov.angle*Math.PI/180);ctx.translate(-(x+w/2),-(y+h/2))}
  const fill=/^#[0-9a-f]{6}$/i.test(ov.fill||'')?ov.fill:null;
  if(fill){ctx.fillStyle=hexa(fill,ov.alpha==null?1:ov.alpha);rrect(x,y,w,h,Math.min(14,h*0.3))}
- if(ov.text&&!ov.backdrop){let px=Math.max(10,Math.round((ov.line||0.025)*H*0.95)),lines;
-  for(;;){ctx.font=fontPx(px);lines=wrap(ov.text,w-8);if(px<=10||(lines.length*px*1.18<=h+px*0.3&&
-   Math.max(...lines.map(s=>ctx.measureText(s).width))<=w-6))break;px-=1}
+ if(ov.text&&!ov.backdrop){let px=Math.max(10,Math.round((ov.line||0.025)*H*0.95)),lines;const ic=ov.icons||null,
+  paras=String(ov.text).split('\\n'),pad=ov.head?Math.max(4,px*0.45):4;
+  const lay=()=>{const out=[];paras.forEach((p,n)=>{const hd=!!ov.head&&n===0;ctx.font=hd?bold(px):fontPx(px);
+   for(const s of wrap(p,w-2*pad,ic,px))out.push({s:s,hd:hd})});return out};
+  const widest=()=>Math.max(...lines.map(l=>{ctx.font=l.hd?bold(px):fontPx(px);return mw(l.s,ic,px)}));
+  for(;;){lines=lay();if(px<=10||(lines.length*px*1.18<=h+px*0.3&&widest()<=w-2*pad+2))break;px-=1}
   ctx.fillStyle=fill?(ov.ink||'#1c1c1e'):'#fff';ctx.textBaseline='top';let ty=y+Math.max(2,(h-lines.length*px*1.18)/2);
   if(!fill){ctx.lineJoin='round';ctx.lineWidth=Math.max(2,px*0.12);ctx.strokeStyle='rgba(0,0,0,.85)'}
-  for(const s of lines){if(!fill)ctx.strokeText(s,x+4,ty);ctx.fillText(s,x+4,ty);ty+=px*1.18}ctx.textBaseline='alphabetic'}
+  for(const l of lines){ctx.font=l.hd?bold(px):fontPx(px);ft(l.s,x+pad,ty,ic,px,ty,!fill);ty+=px*1.18}
+  ctx.textBaseline='alphabetic'}
  if(ov.backdrop&&ov.text){ctx.font=fontPx(Math.round((ov.line||0.025)*H));ctx.fillStyle='#1c1c1e';ctx.textAlign='center';
   ctx.fillText(ov.text,x+w/2,y+(ov.line||0.025)*H*1.6);ctx.textAlign='start'}
  ctx.restore()}
@@ -861,6 +877,10 @@ class EventServer:
                "zone_rect": it.zone_rect, "line_h": it.line_h, "align": it.align, "anchor": it.anchor,
                "box_opacity": it.box_opacity, "font_scale": it.font_scale, "tv": self.tv,
                "source": it.source, "latency_ms": round(it.latency_ms)}
+        if it.rich and it.icons:
+            msg["rich"], msg["icons"] = it.rich, list(it.icons)
+        if it.fill:
+            msg["fill"] = it.fill
         self.state[it.zone] = msg
         self._broadcast(msg)
         self._tv_show(it)
@@ -898,6 +918,10 @@ class EventServer:
             return
         else:
             data = {"id": it.zone, "text": it.text, "box": _box(it.rect), "line": round(it.line_h, 4)}
+            if it.rich and it.icons:              # ipucu kutusunun simgeleri: metindeki U+E000+i yerine icons[i]
+                data["text"], data["icons"] = it.rich, list(it.icons)
+            if it.fill:                           # oyunun kutusunun rengi
+                data["fill"] = it.fill
             if it.zone.startswith(MAIN_ZONE + "."):   # altyazı alanından ayrılan paragraf: altyazı gibi büyük ve örten
                 data["main"] = True
             f = frame("region", data)

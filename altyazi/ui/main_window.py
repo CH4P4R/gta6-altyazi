@@ -1976,6 +1976,9 @@ class TranslationPage(QWidget):
                       "Üstünde: her mesajın Türkçesi kendi balonunun tam üstünde."))
         adv.add(field("Haritanın Türkçesi", self.map_where,
                       "Yerinde: soldaki görev listesi, görev kartı ve tuşlar kendi yerlerinde Türkçe görünür."))
+        self.icons = QCheckBox("İpucu kutusundaki oyun simgeleri (silah dolabı, bagaj, dayanıklılık…) Türkçede de "
+                               "yerinde dursun; kutu oyunun kutusunun renginde çizilsin", getattr(c, "simgeler", True))
+        adv.add(self.icons)
         adv.add(label("Sözlük", "h3"))
         adv.add(label("Her satıra bir terim: <b>İngilizce = Türkçe</b>. İsimleri olduğu gibi bırakmak için iki tarafa "
                       "aynısını yaz (ör. Vice City = Vice City).", "faint", wrap=True))
@@ -2243,6 +2246,7 @@ class TranslationPage(QWidget):
         c.oyun_sor = self.ask_game.isChecked()
         c.telefon_yeri = self.phone_where.value() or "yan"
         c.harita_yeri = self.map_where.value() or "ust"
+        c.simgeler = self.icons.isChecked()
         c.kalite_bekleme_ms = self.wait.value()
         c.kalite = self.qual_group.value() or "yok"
         c.claude_anahtar = self.key.text().strip()

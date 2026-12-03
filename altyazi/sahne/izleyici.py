@@ -484,7 +484,7 @@ class SceneWatcher:
             return
         card = Reading([ln for ln in reading.lines if ln.box and ln.box.left > 0.5 and ln.box.top > 0.4])
         if card.lines:
-            self._message(card)
+            self._message(card, frame)
 
     def _map_in_place(self, reading: Reading, card, frame: np.ndarray) -> None:  # noqa: ANN001
         """Harita ekranının yazıları yerinde Türkçe: soldaki liste ve başlıkları, seçili görevin kartı, sağ alttaki
@@ -650,7 +650,7 @@ class SceneWatcher:
         return ScreenItem(source=" ".join([card.title, *card.sentences]), translation="\n".join(lines),
                           box=TextBox(left, top, left + width, top + height), line_height=line, card=True)
 
-    def _message(self, card: Reading) -> None:
+    def _message(self, card: Reading, frame: np.ndarray | None = None) -> None:
         call = mesaj.call(card)
         if call is not None:
             self.message_seen = self.now()
@@ -677,9 +677,81 @@ class SceneWatcher:
         tr = without_icons(self.lookup(body) or self.translate(body, "mesaj", []) or "").strip()
         if not tr:
             return
-        self.message_items = [self._message_item(name, body, tr, [ln.box for ln in card.lines if ln.box])]
+        boxes = [ln.box for ln in card.lines if ln.box]
+        item = None
+        if frame is not None:
+            try:
+                item = self._message_card(name, body, tr, boxes, frame)
+            except Exception:  # noqa: BLE001
+                log.debug("mesaj kartı kopyası çizilemedi", exc_info=True)
+        self.message_items = [item or self._message_item(name, body, tr, boxes)]
         log.info("mesaj: %s: %s → %s", name, body[:40], tr[:40])
         self._emit()
+
+    @staticmethod
+    def _message_card(name: str, body: str, tr: str, boxes: list[TextBox], frame: np.ndarray) -> ScreenItem | None:
+        """Mesaj kartının Türkçe kopyası, kartın hemen üstünde: oyunun kartıyla aynı zemin rengi, solda gönderenin
+        resmi (kartın kendisinden kesilir), kalın ad, altında Türkçe mesaj. Kartın zemini tek renk değilse None
+        (sade yazıya dönülür)."""
+        from . import simge
+        if len(boxes) < 2:
+            return None
+        h, w = frame.shape[:2]
+        name_box, body_boxes = boxes[0], boxes[1:]
+        left = min(b.left for b in body_boxes)
+        right = max(b.right for b in body_boxes)
+        top, bottom = min(b.top for b in body_boxes), max(b.bottom for b in body_boxes)
+        px = frame[int(top * h):max(int(top * h) + 1, int(bottom * h)), int(left * w):max(int(left * w) + 1, int(right * w)), :3]
+        px = px.reshape(-1, 3).astype(np.float32)
+        if len(px) < 50:
+            return None
+        lum = px @ np.array([0.114, 0.587, 0.299], np.float32)
+        light = float(np.median(lum)) >= 110                # açık kart (koyu yazı) ya da koyu kart (açık yazı)
+        ground = px[lum >= np.percentile(lum, 55)] if light else px[lum <= np.percentile(lum, 45)]
+        if len(ground) < 30 or float(ground.std(axis=0).mean()) > 22:
+            return None
+        b_, g_, r_ = (int(round(v)) for v in np.median(ground, axis=0))
+        fill = f"#{r_:02x}{g_:02x}{b_:02x}"
+        ink = "#1c1c1e" if (r_ * 299 + g_ * 587 + b_ * 114) / 1000 >= 140 else "#ffffff"
+        # Gönderenin resmi adın solunda (sol kenarı mesajın sol kenarıyla hizalı): kart zemininden farklı piksellerin
+        # sıkı kutusu kesilir
+        nh = max(0.01, name_box.bottom - name_box.top)
+        icons, av_left = None, left
+        sx0, sx1 = int(max(0.0, left - nh * 0.3) * w), int(max(0.0, name_box.left - nh * 0.12) * w)
+        sy0, sy1 = int(max(0.0, name_box.top - nh * 0.7) * h), int(min(1.0, name_box.bottom + nh * 0.7) * h)
+        if sx1 - sx0 > 6 and sy1 - sy0 > 6:
+            area = frame[sy0:sy1, sx0:sx1, :3].astype(np.float32)
+            diff = np.abs(area - np.array([b_, g_, r_], np.float32)).mean(axis=2) > 40
+            ys, xs = np.nonzero(diff)
+            if len(xs) > 0.08 * diff.size:
+                bx0, bx1 = sx0 + int(np.percentile(xs, 1)), sx0 + int(np.percentile(xs, 99)) + 1
+                by0, by1 = sy0 + int(np.percentile(ys, 1)), sy0 + int(np.percentile(ys, 99)) + 1
+                if bx1 - bx0 >= nh * h * 0.6 and by1 - by0 >= nh * h * 0.6:
+                    url = simge.crop_url(frame[..., :3], (bx0, by0, bx1, by1), nh * h * 0.4, height=56)
+                    if url:
+                        icons, av_left = [url], min(left, bx0 / w)
+        line = min(max(b.height for b in body_boxes), 0.034)
+        card_left = av_left
+        width = max(right, name_box.right) - card_left
+        pad = line * 0.55
+        # Türkçenin kaç satır tutacağı: harf genişliği yazı boyunun ~yarısı (yazı satır yüksekliğinin 0,9'u)
+        per_line = max(12, int((width - pad) * w / (line * h * 0.9 * 0.5)))
+        rows, cur = 0, 0
+        for word in tr.split():
+            if cur and cur + 1 + len(word) > per_line:
+                rows, cur = rows + 1, len(word)
+            else:
+                cur = cur + (1 if cur else 0) + len(word)
+        rows += 1 if cur else 0
+        height = line * 1.25 + line * 1.08 * max(1, rows) + 2 * pad
+        card_top = name_box.top - nh * 0.7
+        it_top = card_top - height - 0.012
+        if it_top < 0.0:                                    # üstte yer yoksa kartın altına
+            it_top = min(1.0 - height, bottom + 0.02)
+        head = ("\ue000 " if icons else "") + name
+        return ScreenItem(source=body, translation=head + "\n" + tr,
+                          box=TextBox(card_left - pad, it_top, min(1.0, card_left + width + pad), it_top + height),
+                          line_height=line, fill=fill, ink=ink, alpha=0.95, side=True, icons=icons, head=True)
 
     @staticmethod
     def _message_item(name: str, body: str, tr: str, boxes: list[TextBox]) -> ScreenItem:
