@@ -3,6 +3,19 @@
 Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyazi/releases) sayfasındadır. Eski bir
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
+## 0.9.13 · Tuş simgeleri Türkçede, ortadaki büyük başlıklar
+- **Tuş ipuçlarında tuşun kendisi:** "Hold [△] to enter the vehicle" gibi ipuçlarında tuş simgesi yazı tanımada
+  okunamıyordu; bu satırlar ya atlanıyor ya da yalnız Claude'un görsel okumasıyla çevriliyordu. Artık tuş görüntüden
+  kesiliyor ve Türkçede fiilin önüne konuyor: "Araca binmek için [△] basılı tut". Türkçede "düğmeyi/tuşuna"
+  sözcüğü varsa tuş onun yerine geçiyor. Altyazıda, ipucu kutusunda, TV'de, OBS'te ve bilgisayar katmanında çalışır;
+  Claude anahtarı gerekmez.
+- **Ortadaki büyük başlıklar:** "WASTED" → "ÖLDÜN", "BUSTED" → "YAKALANDIN", "MISSION PASSED" → "GÖREV BAŞARILI" gibi
+  başlıklar yerinde ve oyunun kendi renginde (kırmızı, sarı…) Türkçe çiziliyor. Görev adı ve altındaki küçük satır
+  da çevriliyor; sahnedeki bir tabela başlık sanılmasın diye bilinmeyen başlık iki okumada aynı görülünce çevriliyor.
+  Başlık kaybolunca Türkçesi de kalkıyor.
+- Menüler (duraklatma, ayarlar) eskisi gibi kısayolla çevrilir.
+- TV uygulaması 0.6.2: altyazı satırında tuş resmi.
+
 ## 0.9.12 · Harita kartının etiketleri, ⓘ satırı ve kartın altındaki tuş
 - **Kart etiketleri:** Haritadaki kartın "GOAL $1,400 / $5,000" gibi satırlarında yalnız etiket örtülüyor
   ("HEDEF"); rakamlar oyunun kendi yazısıyla açıkta kalıyor. ÖDÜL, KAZANÇ, SÜRE gibi etiketler sözlükten geliyor.
