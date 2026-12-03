@@ -173,6 +173,12 @@ def test_tv_protocol_events():
     assert data["icons"] == ["data:image/png;base64,AA=="] and data["fill"] == "#1e2030"
     srv.clear("yardim")
     read_event()
+    # tuş ipucunun simgesi altyazı satırında da TV'ye gider
+    srv.show(DisplayItem(zone="altyazi", text="Binmek için basılı tut", rich="Binmek için \ue000 basılı tut",
+                         icons=("data:image/png;base64,AA==",), seq=12, **{**base, "english": "Hold to enter"}))
+    name, data = read_event()
+    assert name == "subtitle" and data["text"] == "Binmek için \ue000 basılı tut"
+    assert data["icons"] == ["data:image/png;base64,AA=="]
     srv.show(DisplayItem(zone="altyazi.2", text="Arabaya git.", seq=8, **base))
     name, data = read_event()
     assert name == "region" and data["main"] is True        # ayrılan paragraf TV'de altyazı boyunda

@@ -99,6 +99,8 @@ class IconRef:
     anchor: str = ""
     frac: float = 1.0
     words: list[str] = field(default_factory=list)
+    # Kumanda tuşu ("Press [△] to …"): Türkçede bağlandığı fiilin (bas, basılı tut, bırak…) önüne konur.
+    button: bool = False
 
 
 # ---------------------------------------------------------------------------- görüntüden simge bulma
@@ -159,6 +161,97 @@ def find(img: np.ndarray, rows: list[tuple[str, tuple[int, int, int, int]]], lin
         if icons:
             out[i] = icons
     return out
+
+
+# ---------------------------------------------------------------------------- kumanda tuşu simgeleri
+# İngilizce ipucu fiili → Türkçe çeviride tuşun önüne geleceği fiilin kökleri (öncelik sırasıyla).
+BUTTON_VERBS: dict[str, tuple[str, ...]] = {
+    "press": ("bas",), "push": ("bas", "it"), "click": ("tıkla", "bas"), "hold": ("basılı", "tut", "bas"),
+    "tap": ("dokun", "hafifçe", "bas"), "mash": ("art arda", "hızlıca", "seri", "bas"), "release": ("bırak",),
+    "use": ("kullan", "bas"), "pull": ("çek", "bas"), "toggle": ("aç", "değiştir", "geç", "bas"),
+}
+_BUTTON_WORDS = ("düğme", "tuş", "buton")
+
+
+def _to_index(tokens: list[str]) -> Optional[int]:
+    return next((k for k in range(1, min(len(tokens), 6)) if tokens[k].lower() == "to"), None)
+
+
+def find_buttons(img: np.ndarray, rows: list[tuple[str, tuple[int, int, int, int]]], line_h: float,
+                 which: list[int]) -> dict[int, list[Icon]]:
+    """Tuş ipucu satırlarındaki ("Press [△] to take cover") kumanda tuşu simgeleri: {satır sırası: [Icon, ...]}.
+    Simge beyaz da olabilir, renkli de; yazı tanıma onu ya hiç okumaz ya da çöp okur. Satırın mürekkebi sütun sütun
+    sözcük kümelerine ayrılır: ilk küme fiil, "to"dan sonraki sözcük sayısı sondan sayılır, aradaki kümeler tuştur
+    (yazıdaki "and"/"or" sözcükleri boylarından ayrılır)."""
+    out: dict[int, list[Icon]] = {}
+    if img is None or img.size == 0:
+        return out
+    h_img, w_img = img.shape[:2]
+    lh = max(6.0, float(line_h))
+    for i in which:
+        if not (0 <= i < len(rows)):
+            continue
+        text, (x0, y0, x1, y1) = rows[i]
+        tokens = text.split()
+        to = _to_index(tokens)
+        if to is None:
+            continue
+        tail = len(tokens) - to
+        real = sum(1 for t in tokens[1:to] if t.lower() in ("and", "or"))
+        m = int(lh * 0.25)
+        bx0, bx1 = max(0, int(x0 - lh * 0.2)), min(w_img, int(x1 + lh * 0.2))
+        by0, by1 = max(0, int(y0) - m), min(h_img, int(y1) + m)
+        if bx1 - bx0 < 8 or by1 - by0 < 4:
+            continue
+        band = img[by0:by1, bx0:bx1, :3].astype(np.float32)
+        ground = np.median(band.reshape(-1, 3), axis=0)
+        ink = np.abs(band - ground).mean(axis=2) > 55
+        cols = ink.sum(axis=0) >= max(1, int((by1 - by0) * 0.04))
+        gap = max(2, int(lh * 0.15))
+        clusters: list[list[int]] = []
+        run_gap = gap + 1
+        for c, on in enumerate(cols):
+            if on:
+                if clusters and run_gap <= gap:
+                    clusters[-1][1] = c + 1
+                else:
+                    clusters.append([c, c + 1])
+                run_gap = 0
+            else:
+                run_gap += 1
+        to_idx = len(clusters) - tail
+        n_icons = to_idx - 1 - real
+        if to_idx < 2 or not (1 <= n_icons <= 3):
+            continue
+        cands = []
+        for c0, c1 in clusters[1:to_idx]:
+            ys = np.where(ink[:, c0:c1].any(axis=1))[0]
+            if not len(ys):
+                continue
+            top, bot = int(ys[0]), int(ys[-1]) + 1
+            cands.append((bot - top, (bx0 + c0, by0 + top, bx0 + c1, by0 + bot)))
+        tall = sorted(cands, key=lambda c: -c[0])[:n_icons]
+        boxes = sorted(b for ch, b in tall
+                       if ch >= lh * 0.55 and 0.5 <= (b[2] - b[0]) / max(1, ch) <= 2.8)
+        if len(boxes) != n_icons:
+            continue
+        icons = [Icon(url, b) for b in boxes if (url := crop_url(img, b, lh))]
+        if icons:
+            out[i] = icons
+    return out
+
+
+def attach_buttons(text: str, icons: list[Icon]) -> tuple[str, list[IconRef]]:
+    """Tuş ipucundan tuşun yerindeki okumayı atar ("Press @ to take cover" → "Press to take cover"); tuşlar fiile
+    bağlanır."""
+    tokens = text.split()
+    to = _to_index(tokens)
+    if to is None or not icons:
+        return text, []
+    kept = [tokens[0]] + tokens[to:]
+    verb = tokens[0].lower().strip(",.")
+    refs = [IconRef(ic.url, anchor=verb, frac=1 / max(1, len(kept)), words=[tokens[0]], button=True) for ic in icons]
+    return " ".join(kept), refs
 
 
 def _overlap(a: tuple[int, int, int, int], b: tuple[int, int, int, int]) -> float:
@@ -314,7 +407,8 @@ def block_refs(block_text: str, rows: list[tuple[str, list[IconRef]]]) -> list[I
         if idx >= 0:
             start = len(block_text[:idx].split())
         for r in refs:
-            out.append(IconRef(r.url, r.anchor, frac=min(1.0, (start + r.frac * n_words) / total), words=list(r.words)))
+            out.append(IconRef(r.url, r.anchor, frac=min(1.0, (start + r.frac * n_words) / total), words=list(r.words),
+                               button=r.button))
         start += n_words
     return out
 
@@ -374,8 +468,17 @@ def place(tr: str, refs: list[IconRef], lookup: Optional[Callable[[str], Optiona
     words = tr.split()
     lowered = [_tr_lower(w.strip(".,;:!?\"'()…")) for w in words]
     after: dict[int, list[int]] = {}
+    before: dict[int, list[int]] = {}
+    gone: set[int] = set()
     used: set[int] = set()
     for i, ref in enumerate(refs):
+        if ref.button:
+            # "Siper almak için [△] basılı tut": tuş, Türkçedeki fiilin önüne; "düğmeye/tuşuna" sözcüğü varsa onun yerine
+            spot = _verb_spot(lowered, ref.anchor)
+            if spot > 0 and lowered[spot - 1].startswith(_BUTTON_WORDS) and spot - 1 not in used:
+                gone.add(spot - 1)
+            before.setdefault(spot, []).append(i)
+            continue
         spot = None
         for term in _turkish_terms(ref, lookup):
             for stem in _stems(term):
@@ -394,6 +497,10 @@ def place(tr: str, refs: list[IconRef], lookup: Optional[Callable[[str], Optiona
         after.setdefault(spot, []).append(i)
     out = []
     for k, w in enumerate(words):
+        if before.get(k):
+            out.append(" ".join(chr(ICON_BASE + i) for i in before[k]))
+        if k in gone:
+            continue
         marks = "".join(chr(ICON_BASE + i) for i in after.get(k, []))
         if marks:
             m = re.match(r"^(.*?)([.,;:!?…]*)$", w)
@@ -404,6 +511,25 @@ def place(tr: str, refs: list[IconRef], lookup: Optional[Callable[[str], Optiona
         else:
             out.append(w)
     return " ".join(out), [r.url for r in refs]
+
+
+def _verb_spot(lowered: list[str], verb: str) -> int:
+    """Türkçe ipucunda tuşun önüne geleceği sözcük: İngilizce fiilin Türkçesi; bulunamazsa son sözcük (Türkçede
+    fiil sondadır)."""
+    for stem in BUTTON_VERBS.get(verb, ("bas",)):
+        parts = stem.split()
+        # sondan aranır: Türkçede fiil sondadır; "Bırakmak için bırak"taki amaç sözcüğü (-mak/-mek) atlanır
+        for k in range(len(lowered) - 1, -1, -1):
+            w = lowered[k]
+            if w.endswith(("mak", "mek")) and k + 1 < len(lowered):
+                continue
+            if w.startswith(parts[0]) and all(k + j < len(lowered) and lowered[k + j].startswith(p)
+                                              for j, p in enumerate(parts)):
+                return k
+    for k, w in enumerate(lowered):
+        if w.startswith(_BUTTON_WORDS):
+            return min(len(lowered) - 1, k + 1)
+    return max(0, len(lowered) - 1)
 
 
 def strip(text: str) -> str:

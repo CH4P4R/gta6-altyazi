@@ -22,7 +22,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import harita, mesaj, telefon
+from . import baslik, harita, mesaj, telefon
 from .ekran import ScreenItem
 from .metin import Reading, TextBox, TextLine
 
@@ -174,6 +174,11 @@ class SceneWatcher:
         self.message_items: list[ScreenItem] = []
         self.message_key = self.message_pending = ""
         self.message_seen = 0.0
+        # ekranın ortasındaki büyük başlık (WASTED, MISSION PASSED, görev adı)
+        self.title_items: list[ScreenItem] = []
+        self.title_key = self.title_pending = ""
+        self.title_missing = 0
+        self.title_memory: dict[str, str] = {}
         self.screen_busy = False
         self.screen_last = 0.0
         self.last_frame: np.ndarray | None = None
@@ -182,7 +187,7 @@ class SceneWatcher:
     # ------------------------------------------------------------------ dış arayüz
     @property
     def items(self) -> list[ScreenItem]:
-        return self.phone_items + self.map_items + self.message_items
+        return self.phone_items + self.map_items + self.message_items + self.title_items
 
     def phone_box(self) -> TextBox | None:
         """Telefon açıksa ekranı (altyazı hattı telefonun içindeki yazıyı altyazı sanmasın)."""
@@ -215,9 +220,10 @@ class SceneWatcher:
             self.pool.submit(self._guard, self._watch_screen, frame, "screen_busy")
 
     def reset(self) -> None:
-        self.phone_items, self.map_items, self.message_items = [], [], []
+        self.phone_items, self.map_items, self.message_items, self.title_items = [], [], [], []
         self.phone_base = None
         self.phone_key = self.phone_pending = self.map_key = self.message_key = self.message_pending = ""
+        self.title_key = self.title_pending = ""
         self._emit()
 
     def _guard(self, fn, frame, flag: str) -> None:  # noqa: ANN001
@@ -445,6 +451,7 @@ class SceneWatcher:
         self._emit()
 
     # ------------------------------------------------------------------ harita ve mesaj kartı
+    TITLE_REGION = TextBox(0.12, 0.22, 0.88, 0.72)    # ortadaki büyük başlık (WASTED, MISSION PASSED)
     KEYS_REGION = TextBox(0.78, 0.66, 1.0, 1.0)       # haritanın tuş listesi ("RECENTER", "SET DESTINATION")
     CARD_REGION = TextBox(0.50, 0.40, 1.0, 1.0)        # telefona gelen mesaj/arama kartı (sağ alt)
 
@@ -486,10 +493,70 @@ class SceneWatcher:
                 self.map_items, self.map_key = [], ""
                 self._emit()
         if self.phone_items:
+            if self.title_items:
+                self._clear_title()
             return
+        self._watch_title(frame)
         card = Reading([ln for ln in reading.lines if ln.box and ln.box.left > 0.5 and ln.box.top > 0.4])
         if card.lines:
             self._message(card, frame)
+
+    # ------------------------------------------------------------------ ortadaki büyük başlık
+    def _clear_title(self) -> None:
+        self.title_items = []
+        self.title_key = self.title_pending = ""
+        self.title_missing = 0
+        self._emit()
+
+    def _watch_title(self, frame: np.ndarray) -> None:
+        """Ortadaki büyük başlık yerinde Türkçe. Bilinen başlık ("WASTED") hemen, diğerleri (görev adı) iki okumada
+        aynı görülünce çevrilir; sahnedeki bir tabela bir kerelik okumayla başlık sanılmasın. Başlık kaybolunca kalkar."""
+        found = baslik.find(self._reading(frame, self.TITLE_REGION, max_width=640))
+        if found is None:
+            if self.title_items:
+                self.title_missing += 1
+                if self.title_missing >= 2:
+                    self._clear_title()
+            self.title_pending = ""
+            return
+        self.title_missing = 0
+        key = found.key
+        if key == self.title_key:
+            return
+        known = baslik.fixed(found.lines[found.main].text)
+        if not known and key != self.title_pending:
+            self.title_pending = key                  # bir sonraki okumada da görülürse çevrilir
+            return
+        self.title_pending = ""
+        color = telefon.sampler(frame)
+        items: list[ScreenItem] = []
+        for ln in found.lines:
+            text = ln.text.strip()
+            upper = text == text.upper()
+            tr = baslik.fixed(text) or self.title_memory.get(text)
+            if not tr:
+                tr = self._map_tr(text.title() if upper else text, upper)
+                if tr:
+                    self.title_memory[text] = tr
+            if not tr or normalize(tr) == normalize(text):
+                continue
+            h = ln.box.bottom - ln.box.top
+            it = map_cover(telefon.Message(text, ln.box, h), tr, color)
+            if it is None:
+                continue
+            fill = tuple(int(it.fill[i:i + 2], 16) for i in (1, 3, 5))
+            it.ink = baslik.ink(frame, ln.box, fill) or it.ink
+            it.alpha = 0.94
+            # Türkçe İngilizceden uzunsa kutu ortadan iki yana genişler (başlık ortalı kalır)
+            ratio = len(tr) / max(1, len(text))
+            if ratio > 1.0:
+                cx, half = (it.box.left + it.box.right) / 2, (it.box.right - it.box.left) / 2 * min(1.8, ratio)
+                it.box = TextBox(max(0.0, cx - half), it.box.top, min(1.0, cx + half), it.box.bottom)
+            items.append(it)
+        self.title_key = key
+        if items or self.title_items:
+            self.title_items = items
+            self._emit()
 
     def _map_in_place(self, reading: Reading, card, frame: np.ndarray) -> None:  # noqa: ANN001
         """Harita ekranının yazıları yerinde Türkçe: soldaki liste ve başlıkları, seçili görevin kartı, sağ alttaki

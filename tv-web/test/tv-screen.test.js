@@ -294,6 +294,14 @@ test('ipucu kutusu: simgeler Türkçede yerinde, kutu oyunun renginde', { skip: 
     await tv.send('region', { id: 'yardim', text: 'odak  tükenir', icons: [PNG], box: { left: 0.05, top: 0.3, right: 0.4, bottom: 0.4 }, line: 0.03 });
     const miss = await tv.page.evaluate(() => document.querySelector('#regions .region').querySelectorAll('img').length);
     assert.equal(miss, 0);
+    // Tuş ipucunun simgesi altyazı satırında da resim olarak çizilir
+    await tv.send('subtitle', { text: 'Araca binmek için \ue000 basılı tut', icons: [PNG], duration: 60000,
+                                box: { left: 0.3, top: 0.85, right: 0.7, bottom: 0.9 }, line: 0.03 });
+    const sub = await tv.page.evaluate(() => {
+      const el = document.getElementById('subtitle-text');
+      return { imgs: el.querySelectorAll('img.ico').length, text: el.textContent };
+    });
+    assert.deepEqual(sub, { imgs: 1, text: 'Araca binmek için  basılı tut' });
     assert.deepEqual(tv.errors, []);
   } finally { await tv.close(); }
 });

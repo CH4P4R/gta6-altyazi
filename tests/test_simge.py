@@ -161,3 +161,72 @@ def test_overlay_painter_draws_icons_without_error():
             if c.blue() > 150 and c.green() > 150 and c.red() < 120:
                 cyan += 1
     assert cyan > 5
+
+
+def prompt_row(before, after, size=30):
+    """Koyu zeminde "Hold [△] to enter the vehicle": tuş, beyaz halkanın içinde üçgen (yazı tanıma okuyamaz)."""
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", size)
+    im = Image.new("RGB", (900, 90), (30, 32, 48))
+    d = ImageDraw.Draw(im)
+    x, y = 20, 25
+    d.text((x, y), before, font=font, fill="white")
+    x += d.textlength(before + " ", font=font)
+    r = int(size * 0.55)
+    cx, cy = int(x + r), y + int(size * 0.6)
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline="white", width=3)
+    d.polygon([(cx, cy - r * 0.55), (cx - r * 0.5, cy + r * 0.35), (cx + r * 0.5, cy + r * 0.35)], outline="white")
+    x = cx + r + d.textlength(" ", font=font)
+    d.text((x, y), after, font=font, fill="white")
+    x += d.textlength(after, font=font)
+    return cv2.cvtColor(np.array(im), cv2.COLOR_RGB2BGR), (15, y - 4, int(x) + 5, y + int(size * 1.2)), (cx - r, cx + r)
+
+
+def test_button_icon_of_a_prompt_is_cut_from_the_row():
+    img, box, (l, r) = prompt_row("Hold", "to enter the vehicle")
+    lh = box[3] - box[1]
+    for text in ("Hold to enter the vehicle", "Hold @ to enter the vehicle"):     # okunmamış ya da çöp okunmuş
+        found = simge.find_buttons(img, [(text, box)], lh, [0])
+        assert list(found) == [0] and len(found[0]) == 1
+        b = found[0][0].box
+        assert abs(b[0] - l) <= 4 and abs(b[2] - r) <= 4                       # tam tuşun yeri
+    clean, refs = simge.attach_buttons("Hold @ to enter the vehicle", found[0])
+    assert clean == "Hold to enter the vehicle"
+    assert refs[0].button and refs[0].anchor == "hold"
+    # tuşsuz satırda tuş uydurulmaz
+    plain = np.full_like(img, (30, 32, 48))
+    cv2.putText(plain, "Hold to enter the vehicle", (20, 60), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (255, 255, 255), 2)
+    assert simge.find_buttons(plain, [("Hold to enter the vehicle", box)], lh, [0]) == {}
+
+
+def test_button_goes_before_the_turkish_verb():
+    ref = [IconRef("u", "hold", 0.2, ["Hold"], button=True)]
+    cases = {
+        "Araca binmek için basılı tut.": "Araca binmek için  basılı tut.",
+        "Araca binmek için düğmeyi basılı tutun.": "Araca binmek için  basılı tutun.",
+        "Araca bin": "Araca  bin",
+    }
+    for tr, want in cases.items():
+        assert simge.place(tr, ref)[0] == want
+    assert simge.place("Siper almak için tuşuna bas", [IconRef("u", "press", 0.2, button=True)])[0] == \
+        "Siper almak için  bas"
+    assert simge.place("Bırakmak için bırak", [IconRef("u", "release", 0.2, button=True)])[0] == \
+        "Bırakmak için  bırak"
+
+
+def test_pipeline_keeps_a_prompt_whose_button_was_found():
+    """Tuşu görüntüden bulunan ipucu atlanmaz; Türkçesinde tuş fiilin önünde durur."""
+    from altyazi.pipeline import DisplayItem, Pipeline
+    from altyazi.translate import Result
+
+    shown = []
+    p = Pipeline.__new__(Pipeline)
+    p._stopped, p._lock, p.sink = False, __import__("threading").Lock(), type("S", (), {"show": lambda s, i: shown.append(i)})()
+    p._current = {"altyazi": (4, "x", 0)}
+    p.cfg = type("C", (), {"ceviri": type("V", (), {"konusan_goster": True})()})()
+    p.engine = type("E", (), {"lookup": lambda s, t: None})()
+    base = DisplayItem(zone="altyazi", rect=(0.3, 0.8, 0.7, 0.85), zone_rect=(0, 0.7, 1, 1), line_h=0.03,
+                       english="Hold to enter the vehicle", text="", align="orta", anchor="alt", box_opacity=160,
+                       font_scale=1.0, seq=4, refs=(IconRef("data:image/png;base64,AA==", "hold", 0.2, button=True),))
+    p._on_translation(base, time.perf_counter(), Result("Araca binmek için basılı tut", 2, "claude", 1.0))
+    assert shown[0].rich == "Araca binmek için  basılı tut"

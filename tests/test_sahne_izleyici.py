@@ -203,3 +203,47 @@ def test_map_card_label_icon_line_and_key_prompt_in_place():
     key = next(it for t, it in by.items() if "BUCKME" in t)
     assert key.box.left > 0.60 and key.translation == key.translation.upper()   # △ açıkta, büyük harf
     assert "GOAL $1,400 / $5,000" not in [a[0] for a in fake.asked]   # etiket sözlükten, çevirmene gitmez
+
+
+class TitleFake(Fake):
+    """Ortadaki başlık bölgesi okunurken satırları o bölgenin pikseline çevirir."""
+
+    def __init__(self, lines):
+        super().__init__()
+        self.lines = lines
+
+    def read_lines(self, img):
+        h, w = img.shape[:2]
+        r = izleyici.SceneWatcher.TITLE_REGION
+        sx, sy = r.right - r.left, r.bottom - r.top
+        return [(t, ((l - r.left) / sx * w, (tp - r.top) / sy * h, (rt - r.left) / sx * w, (b - r.top) / sy * h))
+                for t, (l, tp, rt, b) in self.lines]
+
+
+def test_big_centre_titles_are_covered_in_their_colour():
+    """"WASTED" hemen, oyunun kırmızısıyla "ÖLDÜN"; görev adı iki okumada aynı görülünce çevrilir; kaybolunca kalkar."""
+    import cv2
+    frame = np.full((1080, 1920, 3), (90, 110, 100), np.uint8)
+    cv2.putText(frame, "WASTED", (700, 520), cv2.FONT_HERSHEY_SIMPLEX, 4, (30, 30, 200), 12)
+    fake = TitleFake([("WASTED", (0.36, 0.40, 0.64, 0.49))])
+    w = make(fake)
+    w._watch_title(frame)
+    assert [it.translation for it in w.title_items] == ["ÖLDÜN"]
+    it = w.title_items[0]
+    assert it.ink == "#c81e1e" and it.fill and it.box.left < 0.37 and it.box.right > 0.63
+    assert not fake.asked                                              # sözlükten
+    fake.lines = [("BUY FLOWERS", (0.38, 0.40, 0.62, 0.47)), ("Lucia will appreciate this", (0.40, 0.48, 0.60, 0.505)),
+                  ("$1,200", (0.47, 0.30, 0.53, 0.32))]
+    w._watch_title(frame)
+    assert [it.translation for it in w.title_items] == ["ÖLDÜN"]      # bir okuma yetmez
+    w._watch_title(frame)
+    assert [it.translation for it in w.title_items] == ["TR BUY FLOWERS", "TR Lucia will appreciate this"]
+    fake.lines = []
+    w._watch_title(frame)
+    assert w.title_items
+    w._watch_title(frame)
+    assert not w.title_items
+    # kenardaki ya da küçük yazı başlık değil
+    fake.lines = [("WASTED", (0.05, 0.40, 0.30, 0.49)), ("Pick up Lucia", (0.42, 0.50, 0.58, 0.52))]
+    w._watch_title(frame)
+    assert not w.title_items

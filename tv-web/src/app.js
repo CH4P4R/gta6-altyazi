@@ -7,7 +7,7 @@
   'use strict';
 
   // TV uygulamasının sürümü: appinfo.json, tv-tizen/config.xml ve tv-android/app/build.gradle ile aynı tutulur.
-  var APP_VERSION = '0.6.1';
+  var APP_VERSION = '0.6.2';
   var t = window.t;
   var config = window.COUCHSUBS_CONFIG || {};
   var platform = window.COUCHSUBS_PLATFORM;
@@ -264,11 +264,13 @@
     el.style.color = speakerColor(m[1].toUpperCase());
   }
 
-  function setLineText(textId, text, paragraphs, baseSize) {
+  function setLineText(textId, text, paragraphs, baseSize, icons) {
     var el = $(textId);
     var wrapped = paragraphs ? { text: text, scale: 1 } : wrapSubtitle(text);
     el.rawText = text;
-    fillSpeakerText(el, wrapped.text);
+    el.rawIcons = icons || null;
+    if (icons && icons.length && /[\ue000-\ue01f]/.test(wrapped.text)) setRich(el, wrapped.text, icons);
+    else fillSpeakerText(el, wrapped.text);
     el.style.whiteSpace = 'pre-line';
     el.style.fontSize = Math.round(baseSize * wrapped.scale) + 'px';
   }
@@ -280,7 +282,7 @@
 
   // paragraphs: görev paneli gibi başlık ve maddeli yazılar satır satır, sola yaslı gösterilir.
   // replaces: bilgisayar bu satırı öncekinin uzamış ya da düzelmiş okuması saydı (bkz. replacesCurrent).
-  function showSubtitle(text, duration, box, paragraphs, replaces, line) {
+  function showSubtitle(text, duration, box, paragraphs, replaces, line, icons) {
     var now = Date.now();
     var current = rawText('subtitle-text');
     // Önceki satır kısa göründüyse yeni satırın üstünde kalır. Aynı cümlenin başka bir okunuşu (ya da yeniden gelen
@@ -297,7 +299,7 @@
     shownParagraphs = !!paragraphs;
     holdUntil = shownAt + Math.min(HOLD_MAX_MS, 2000 + text.length * 60);
     currentBox = validBox(box);
-    setLineText('subtitle-text', text, paragraphs, lineFont(line));
+    setLineText('subtitle-text', text, paragraphs, lineFont(line), icons);
     $('subtitle-text').style.textAlign = paragraphs ? 'left' : '';
     $('subtitle').className = '';
     layout();
@@ -349,6 +351,7 @@
 
   // Önceki satır üste çıkar. Orada hâlâ görünen bir satır varsa o da bir üst sıraya (iki önceki) kayar; en çok üç satır.
   function showPrevious(text) {
+    text = String(text).replace(/\s*[\ue000-\ue01f]\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
     var older = $('subtitle-prev');
     var olderText = rawText('subtitle-prev-text');
     if (older.className === '' && olderText && !sameLine(olderText, text)) {
@@ -838,7 +841,8 @@
     if (style.fontSize) {
       fontBase = style.fontSize;
       var shown = rawText('subtitle-text');
-      if ($('subtitle-text').rawText !== undefined && shown) setLineText('subtitle-text', shown, !!shownParagraphs, fontBase);
+      if ($('subtitle-text').rawText !== undefined && shown) setLineText('subtitle-text', shown, !!shownParagraphs, fontBase,
+        $('subtitle-text').rawIcons);
       else $('subtitle-text').style.fontSize = style.fontSize + 'px';
       $('subtitle-prev-text').style.fontSize = Math.round(style.fontSize * 0.8) + 'px';
       $('subtitle-prev2-text').style.fontSize = Math.round(style.fontSize * 0.8) + 'px';
@@ -971,7 +975,8 @@
     onEvent('subtitle', function (data) {
       diag.subtitles++;
       renderDiag();
-      if (data.text) showSubtitle(data.text, data.duration, data.box, data.paragraphs === true, data.replace === true, data.line);
+      if (data.text) showSubtitle(data.text, data.duration, data.box, data.paragraphs === true, data.replace === true, data.line,
+        Array.isArray(data.icons) ? data.icons : null);
     });
     onEvent('clear', onClear);
     onEvent('screen', function (data) { showScreen(data.items, data.duration, data.overlay === true); });

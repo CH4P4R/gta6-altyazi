@@ -669,7 +669,16 @@ class Pipeline:
             rows = [(clean_ocr(tx), b) for tx, b in rows_of([ln.box for ln in ev.lines], texts)]
             # İpucu kutusundaki renkli simgeler: çöp okumaları atılır, Türkçede yerlerine konmak üzere saklanır
             row_icons: dict = {}
-            boxed = zcfg.tur == "arayuz" and getattr(self.cfg.ceviri, "simgeler", True)
+            icons_on = getattr(self.cfg.ceviri, "simgeler", True)
+            boxed = zcfg.tur == "arayuz" and icons_on
+            # Tuş simgesi okunamamış ipuçları ("Press [△] to take cover"): tuş görüntüden kesilir, Türkçede fiilin önüne
+            asks = [i for i, (tx, _) in enumerate(rows) if tx and is_button_prompt(tx)]
+            buttons: dict = {}
+            if asks and icons_on:
+                try:
+                    buttons = simge.find_buttons(frame[y0:y1, x0:x1], rows, ev.line_height, asks)
+                except Exception:  # noqa: BLE001
+                    log.debug("tuş simgesi aranamadı", exc_info=True)
             if boxed:
                 try:
                     found = simge.find(frame[y0:y1, x0:x1], rows, ev.line_height)
@@ -677,13 +686,21 @@ class Pipeline:
                     log.debug("simge aranamadı", exc_info=True)
                     found = {}
                 for i, icons in found.items():
+                    if i in buttons:
+                        continue                  # renkli tuş: aşağıda tuş olarak bağlanır
                     clean, refs = simge.attach(rows[i][0], rows[i][1], icons)
                     rows[i] = (clean, rows[i][1])
                     row_icons[rows[i][1]] = (clean, refs)
+            keyed: set = set()
+            for i, icons in buttons.items():
+                clean, refs = simge.attach_buttons(rows[i][0], icons)
+                rows[i] = (clean, rows[i][1])
+                row_icons[rows[i][1]] = (clean, refs)
+                keyed.add(clean)
             names = set(self.cfg.ceviri.sozluk)
             # Tuş simgesi okunamamış ipuçları: Claude varsa satırın resmi okunup simgeyle çevrilir, yoksa atlanır
             vision = getattr(self.engine, "can_read_images", False)
-            prompts = {tx for tx, _ in rows if tx and is_button_prompt(tx)}
+            prompts = {tx for tx, _ in rows if tx and is_button_prompt(tx) and tx not in keyed}
             rows = [(tx, b) for tx, b in rows
                     if tx and (vision or tx not in prompts) and not is_plate_or_name(tx, names)]
             sticky = self._sticky.setdefault(zcfg.ad, StickyRows()).update([tx for tx, _ in rows], t)
@@ -717,9 +734,10 @@ class Pipeline:
                     self._current[key] = (seq, text, 0)
                 refs: tuple = ()
                 fill = None
-                if boxed:
+                if row_icons:
                     inside = [v for rb, v in row_icons.items() if by0 <= (rb[1] + rb[3]) / 2 <= by1]
                     refs = tuple(simge.block_refs(text, inside)) if inside else ()
+                if boxed:
                     try:
                         fill = simge.box_fill(frame[y0:y1, x0:x1], (bx0, by0, bx1, by1), ev.line_height)
                     except Exception:  # noqa: BLE001

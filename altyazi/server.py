@@ -906,6 +906,8 @@ class EventServer:
             # Süre uzun: yazı ekrandayken TV'de kaybolmasın; kaldırmayı 'clear' yapar (bağlantı koparsa TV 6 sn'de siler)
             data = {"at": int(time.time() * 1000), "duration": 3600000, "text": it.text, "box": _box(it.rect),
                     "line": round(it.line_h, 4)}
+            if it.rich and it.icons:              # tuş ipucunun simgesi: metindeki U+E000+i yerine icons[i]
+                data["text"], data["icons"] = it.rich, list(it.icons)
             if it.seq == self._sub_seq or _revision(self._sub_english, it.english):
                 data["replace"] = True           # aynı satırın daha iyi çevirisi ya da düzelen okuması: yığılmasın
             self._sub_seq = it.seq

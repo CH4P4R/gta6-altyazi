@@ -14,8 +14,8 @@ android {
         minSdk 24
         targetSdk 35
         // Kasadaki uygulama beklenen TV sürümünü buradan alır (release/gta6-altyazi-tv.version).
-        versionCode 7
-        versionName '0.4.19'
+        versionCode 8
+        versionName '0.4.20'
     }
     buildFeatures { buildConfig true }
     signingConfigs {
