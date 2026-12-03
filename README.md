@@ -12,7 +12,7 @@
 
 <p align="center">
   <b>GTA 6'daki İngilizce yazıları canlı okuyup Türkçesini İngilizcenin tam üstüne, daha büyük yazıyla basan Windows uygulaması.</b><br>
-  Diyaloglar ve görev yazısı, sol üstteki yardım kutusu, sağ üstteki bildirimler ve sağdaki telefon mesajları aynı anda kendiliğinden çevrilir; menü ve harita tek tuşla.
+  Diyaloglar ve görev yazısı, sol üstteki yardım kutusu (simgeleri ve tuşlarıyla), sağ üstteki bildirimler, telefon mesajları, harita ve ortadaki büyük başlıklar (WASTED, MISSION PASSED) kendiliğinden çevrilir; menüler tek tuşla.
 </p>
 
 <p align="center">
