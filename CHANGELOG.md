@@ -3,7 +3,7 @@
 Her sürümün kurulum dosyası [Releases](https://github.com/CH4P4R/gta6-altyazi/releases) sayfasındadır. Eski bir
 sürümün üstüne kurabilirsin; ayarların ve Claude anahtarın korunur.
 
-## Sıradaki sürüm
+## 0.9.11 · İpucu kutusundaki simgeler Türkçede, oyunun kartı gibi mesaj kartı
 - **İpucu kutusundaki simgeler Türkçede de yerinde:** GTA 6'nın ipucu kutusu yazının içine renkli simgeler koyuyor
   (silah dolabı, bagaj, dayanıklılık, odak…). Bu simgeler artık görüntüden kesilip Türkçede bağlı oldukları sözcüğün
   hemen arkasına konuyor ("silah dolabından [simge] ve aracının bagajından [simge] yönet"). Simgenin yerinde okunan
